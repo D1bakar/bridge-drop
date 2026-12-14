@@ -689,10 +689,28 @@ def uploads_init(payload: dict, request: Request):
     return {"uploadId": uid, "offset": 0, "size": size, "resumed": False}
 
 
+def _staged_size(u: dict) -> int:
+    # The staging file is the real byte count; the DB offset is only a cache.
+    try:
+        return (UPLOAD_ROOT / u["tmp_name"]).stat().st_size
+    except OSError:
+        return 0
+
+
 @app.get("/v1/uploads/{uid}/status")
 def upload_status(uid: str):
     u = _get_upload(uid)
-    return {"uploadId": uid, "offset": u["bytes_done"], "size": u["size"],
+    offset = u["bytes_done"]
+    if u["status"] == "uploading":
+        actual = _staged_size(u)
+        if actual != offset:
+            # Crash/cleanup truncated or removed the staging file: report the
+            # truth so the client resumes from real bytes, never appends a hole.
+            with db.connect() as conn:
+                conn.execute("UPDATE chunked SET bytes_done=? WHERE id=?", (actual, uid))
+                conn.commit()
+            offset = actual
+    return {"uploadId": uid, "offset": offset, "size": u["size"],
             "status": u["status"]}
 
 
@@ -702,6 +720,12 @@ async def upload_chunk(uid: str, request: Request, offset: int = 0):
     if u["status"] != "uploading":
         raise HTTPException(status_code=409, detail=f"upload {u['status']}")
     if offset != u["bytes_done"]:
+        raise HTTPException(status_code=409, detail="offset mismatch")
+    staged = _staged_size(u)
+    if staged != u["bytes_done"]:
+        with db.connect() as conn:
+            conn.execute("UPDATE chunked SET bytes_done=? WHERE id=?", (staged, uid))
+            conn.commit()
         raise HTTPException(status_code=409, detail="offset mismatch")
     # Raw bytes body; bounded per request so RAM never holds the whole file.
     body = await request.body()

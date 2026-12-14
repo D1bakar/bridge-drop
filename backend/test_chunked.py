@@ -134,6 +134,29 @@ def test_resume_key_ignores_size_change():
     assert client.delete(f"/v1/uploads/{other['uploadId']}").status_code == 200
 
 
+def test_truncated_staging_resyncs_offset():
+    data = b"0123456789abcdef"
+    uid = client.post("/v1/uploads/init", json={"name": "cut.bin", "size": len(data)}).json()["uploadId"]
+    assert _put(uid, data[:10], 0).json()["offset"] == 10
+    # Simulate a crash or manual cleanup that truncated the staging file.
+    (UPLOAD_ROOT / f".up-{uid}.part").write_bytes(data[:4])
+    assert client.get(f"/v1/uploads/{uid}/status").json()["offset"] == 4
+    assert _put(uid, data[4:], 4).json()["offset"] == len(data)
+    assert client.post(f"/v1/uploads/{uid}/complete").status_code == 200
+    assert (UPLOAD_ROOT / "cut.bin").read_bytes() == data
+    (UPLOAD_ROOT / "cut.bin").unlink()
+
+
+def test_chunk_refuses_when_staging_lost_bytes():
+    data = b"hole-puncher"
+    uid = client.post("/v1/uploads/init", json={"name": "hole.bin", "size": len(data)}).json()["uploadId"]
+    assert _put(uid, data[:6], 0).status_code == 200
+    (UPLOAD_ROOT / f".up-{uid}.part").write_bytes(data[:2])
+    assert _put(uid, data[6:], 6).status_code == 409
+    assert client.get(f"/v1/uploads/{uid}/status").json()["offset"] == 2
+    assert client.delete(f"/v1/uploads/{uid}").status_code == 200
+
+
 def test_send_page_sends_stable_key():
     js = client.get("/js/batch.js").text
     assert "client_key" in js
