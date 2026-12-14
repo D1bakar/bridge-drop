@@ -65,6 +65,28 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+# Reachable before pairing: discovery, and the one-time-code claim itself.
+_PUBLIC_API = {"/v1/info", "/v1/pair/claim"}
+
+
+@app.middleware("http")
+async def require_paired_device(request: Request, call_next):
+    """A device on the LAN must pair once; the PC itself (loopback) does not.
+
+    The Vercel demo has no owning PC (no loopback client) and ephemeral
+    storage, so it keeps its old open demo behavior.
+    """
+    if os.environ.get("VERCEL") or request.method == "OPTIONS":
+        return await call_next(request)
+    path = request.url.path.rstrip("/") or "/"
+    if path.startswith("/v1/") and path not in _PUBLIC_API:
+        _peer, known = resolve_peer(request)
+        if not known:
+            from fastapi.responses import JSONResponse
+
+            return JSONResponse({"detail": "pair this device first"}, status_code=401)
+    return await call_next(request)
+
 
 UPLOAD_ROOT = Path(os.environ.get("BRIDGE_UPLOAD_DIR", str(Path(__file__).parent / "uploads")))
 UPLOAD_ROOT.mkdir(parents=True, exist_ok=True)
@@ -168,7 +190,10 @@ def resolve_peer(request, db_conn=None) -> tuple[str, bool]:
             ).fetchone()
             if row and not row["used"] and row["expires_at"] > time.time():
                 return f"guest:{code}", True
-        return "local", True  # same-machine / open LAN (M0); auto-accept gate applies
+        ip = _client_ip(request)
+        if ip in ("127.0.0.1", "::1", "localhost"):
+            return "local", True  # the PC itself owns the server
+        return f"anon:{ip}", False  # a stranger on the LAN: pair first
     finally:
         if close:
             conn.close()

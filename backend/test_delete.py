@@ -5,7 +5,7 @@ from fastapi.testclient import TestClient
 
 from app import UPLOAD_ROOT, app
 
-client = TestClient(app)
+client = TestClient(app, client=("127.0.0.1", 50000))
 
 
 def setup_function(_):

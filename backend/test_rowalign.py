@@ -4,7 +4,7 @@ from fastapi.testclient import TestClient
 
 from app import app
 
-client = TestClient(app)
+client = TestClient(app, client=("127.0.0.1", 50000))
 
 
 def test_side_cluster_is_flex_centered():
