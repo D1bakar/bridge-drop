@@ -12,8 +12,10 @@ import hashlib
 import mimetypes
 import os
 import platform
+import re
 import shutil
 import socket
+import subprocess
 import uuid
 from contextlib import asynccontextmanager
 
@@ -25,18 +27,47 @@ import db
 db.init_db()  # idempotent; keeps tests + first boot on the same schema
 
 
-def get_lan_ip() -> str:
-    # M0 LAN run: phone browsers need the PC's LAN IP, not localhost (prd §4 M0).
-    # UDP trick — no packets sent. Falls back to localhost when offline.
+def local_addresses() -> list[str]:
+    """Every IPv4 the phone might reach, best first (never loopback).
+
+    A PC can be on several networks at once - home Wi-Fi plus a phone
+    hotspot/tethering - and the default route is not always the one the
+    phone is on, so collect them all and let the UI pick.
+    """
+    ips: list[str] = []
+    # 1. The interface carrying the default route (normal single-network case).
     try:
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
-            s.connect(("8.8.8.8", 80))
-            ip = s.getsockname()[0]
-            if ip and not ip.startswith("127."):
-                return ip
+            s.connect(("8.8.8.8", 80))  # UDP trick, no packets sent
+            ips.append(s.getsockname()[0])
     except OSError:
         pass
-    return "127.0.0.1"
+    # 2. Every address registered for this hostname (multi-homed machines).
+    try:
+        for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
+            ips.append(info[4][0])
+    except OSError:
+        pass
+    # 3. Linux/WSL: `ip addr` also sees interfaces the hostname does not list.
+    try:
+        out = subprocess.run(["ip", "-4", "-o", "addr", "show"],
+                             capture_output=True, text=True, timeout=2).stdout
+        ips.extend(re.findall(r"inet (\d+\.\d+\.\d+\.\d+)", out))
+    except (OSError, subprocess.SubprocessError):
+        pass
+    seen: set[str] = set()
+    result: list[str] = []
+    for ip in ips:
+        if ip in seen or ip.startswith(("127.", "169.254.", "0.")):
+            continue
+        seen.add(ip)
+        result.append(ip)
+    return result
+
+
+def get_lan_ip() -> str:
+    # M0 LAN run: phone browsers need the PC's LAN IP, not localhost (prd §4 M0).
+    return (local_addresses() or ["127.0.0.1"])[0]
 
 
 # The bind port is set by the start script/uvicorn; the app only needs it for
@@ -54,15 +85,22 @@ def is_wsl() -> bool:
     return bool(os.environ.get("WSL_DISTRO_NAME")) or "microsoft" in platform.release().lower()
 
 
-def print_lan_hint(ip: str) -> None:
-    print(f"Bridge up - Phone (same Wi-Fi): http://{ip}:{PORT}/", flush=True)
+def print_lan_hint() -> None:
+    ips = local_addresses() or ["127.0.0.1"]
+    urls = [f"http://{ip}:{PORT}/" for ip in ips]
+    print(f"Bridge up - Phone (same Wi-Fi): {urls[0]}", flush=True)
+    for url in urls[1:]:
+        print(f"  also: {url}", flush=True)
+    if len(urls) > 1:
+        print("  If your phone provides the network (hotspot/tethering), use the", flush=True)
+        print("  address on that network.", flush=True)
     if is_wsl():
         # WSL2 sits behind a NAT: the phone cannot open the WSL IP directly.
         print("WSL note: a phone cannot reach the WSL2 IP directly.", flush=True)
         print("  A) Windows 11+: enable mirrored networking in .wslconfig", flush=True)
         print("     ([wsl2] networkingMode=mirrored) and restart WSL, or", flush=True)
         print("  B) on Windows (admin) forward the port to WSL:", flush=True)
-        print(f"     netsh interface portproxy add v4tov4 listenport={PORT} listenaddress=0.0.0.0 connectport={PORT} connectaddress={ip}", flush=True)
+        print(f"     netsh interface portproxy add v4tov4 listenport={PORT} listenaddress=0.0.0.0 connectport={PORT} connectaddress={ips[0]}", flush=True)
         print(f"     New-NetFirewallRule -DisplayName Bridge -Direction Inbound -LocalPort {PORT} -Protocol TCP -Action Allow", flush=True)
         print(f"  Then open http://<WINDOWS-LAN-IP>:{PORT}/ on the phone.", flush=True)
 
@@ -78,9 +116,8 @@ async def lifespan(app: FastAPI):
         db.set_setting("device_name", "My PC")
     if not db.get_setting("auto_accept"):
         db.set_setting("auto_accept", "1")
-    ip = get_lan_ip()
     print(f"Bridge up - PC:   http://127.0.0.1:{PORT}/", flush=True)
-    print_lan_hint(ip)
+    print_lan_hint()
     yield
 
 
@@ -403,8 +440,9 @@ def info():
         "version": app_version(),
         "capabilities": ["info", "files", "snippets", "chunked", "pair"],
         "trusted": True,
-        # Pair hint (prd §11): phone browser must open this exact URL.
+        # Pair hints (prd §11): addresses the phone browser can actually open.
         "lan_url": f"http://{get_lan_ip()}:{PORT}/",
+        "lan_urls": [f"http://{ip}:{PORT}/" for ip in (local_addresses() or ["127.0.0.1"])],
     }
 
 
@@ -949,6 +987,15 @@ def _new_code() -> str:
     return f"{secrets.randbelow(900000) + 100000}"
 
 
+def _host_is_loopback(host: str) -> bool:
+    name = (host or "").strip().lower()
+    if name.startswith("["):  # [::1]:8000
+        name = name[1:name.find("]")] if "]" in name else name
+    elif ":" in name:
+        name = name.rsplit(":", 1)[0]
+    return name in ("localhost", "127.0.0.1", "::1")
+
+
 def public_base_url(request: Request) -> str:
     # LAN run: caller reached us via the LAN IP → echo it back (QR must hold
     # an address the phone can open). Cloud run: echo the public https host.
@@ -958,6 +1005,10 @@ def public_base_url(request: Request) -> str:
         scheme = (request.headers.get("x-forwarded-proto")
                   or request.url.scheme or "http").split(",")[0].strip()
         if host and scheme in ("http", "https"):
+            if _host_is_loopback(host):
+                # The PC opened http://127.0.0.1:8000 - scanning that QR on the
+                # phone would point at the phone itself, so hand out the LAN IP.
+                return f"http://{get_lan_ip()}:{PORT}"
             return f"{scheme}://{host}"
     except Exception:
         pass
@@ -983,7 +1034,7 @@ def pair_new_code(request: Request):
 
 
 @app.get("/v1/pair/qr")
-def pair_qr(request: Request, code: str = ""):
+def pair_qr(request: Request, code: str = "", host: str = ""):
     # Design §6: Warm Obsidian modules on Bone White, quiet zone ≥ 4, square.
     import io
     import time
@@ -1005,7 +1056,15 @@ def pair_qr(request: Request, code: str = ""):
         live = row["code"]
     if not live:
         raise HTTPException(status_code=404, detail="no live pair code")
-    url = f"{public_base_url(request)}/?code={live}"
+    if host:
+        # The Pair page lets the user point the QR at another local interface
+        # (home Wi-Fi vs phone hotspot); never accept an arbitrary host.
+        if host not in local_addresses():
+            raise HTTPException(status_code=422, detail="unknown address")
+        base = f"http://{host}:{PORT}"
+    else:
+        base = public_base_url(request)
+    url = f"{base}/?code={live}"
     qr = qrcode.QRCode(box_size=10, border=4)
     qr.add_data(url)
     qr.make(fit=True)
