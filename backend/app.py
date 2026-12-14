@@ -290,7 +290,9 @@ def unique_path(name: str, root: Path | None = None) -> Path:
         ext = "." + ext
     i = 1
     while True:
-        candidate = UPLOAD_ROOT / f"{stem} ({i}){ext}"
+        # Collision rename must stay in the same folder as the original
+        # (save rule / preserved folder send), never fall back to the root.
+        candidate = base / f"{stem} ({i}){ext}"
         if not candidate.exists():
             return candidate
         i += 1
