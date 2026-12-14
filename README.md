@@ -53,6 +53,14 @@ New-NetFirewallRule -DisplayName Bridge -Direction Inbound -LocalPort 8000 -Prot
 Then open `http://<WINDOWS-LAN-IP>:8000/` on the phone. Startup prints these
 commands with your current WSL IP.
 
+### Install as a desktop app (Linux)
+
+```bash
+./install.sh              # app-menu launcher
+./install.sh --autostart  # also start Bridge at login (systemd user service)
+./install.sh --remove     # undo both
+```
+
 ## Everyday flows
 
 - **Phone → PC (no install):** PC opens `Pair` → phone camera scans the QR →
