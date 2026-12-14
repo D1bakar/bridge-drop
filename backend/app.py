@@ -1017,6 +1017,69 @@ def revoke_device(did: str):
     return {"ok": True}
 
 
+# --- Presence: who is nearby right now (AirDrop-style device list) ----------
+# Every open page checks in; rows expire so a closed tab disappears.
+
+_PRESENCE_TTL = 30.0
+
+
+def _presence_peers(exclude: str = "") -> list[dict]:
+    import time
+
+    cutoff = time.time() - _PRESENCE_TTL
+    with db.connect() as conn:
+        conn.execute("DELETE FROM presence WHERE last_seen < ?", (cutoff,))
+        rows = conn.execute(
+            "SELECT peer_id AS id, name, platform, kind, last_seen FROM presence"
+            " WHERE peer_id != ? ORDER BY last_seen DESC",
+            (exclude,)).fetchall()
+        conn.commit()
+    return db.dicts(rows)
+
+
+def _presence_identity(request: Request) -> tuple[str, str, str, str]:
+    # (peer_id, name, platform, kind) for the calling device.
+    peer_id, _known = resolve_peer(request)
+    if peer_id == "local":
+        return peer_id, db.get_setting("device_name", "My PC") or "My PC", host_platform(), "pc"
+    if peer_id.startswith("guest:"):
+        return peer_id, "Guest phone", "Browser", "guest"
+    with db.connect() as conn:
+        row = conn.execute("SELECT name, platform FROM devices WHERE id=?",
+                           (peer_id,)).fetchone()
+    if row:
+        return peer_id, row["name"] or "Phone", row["platform"] or "Browser", "phone"
+    return peer_id, "Device", "Browser", "device"
+
+
+@app.post("/v1/presence")
+def presence_beat(request: Request, payload: dict | None = None):
+    import time
+
+    peer_id, name, platform, kind = _presence_identity(request)
+    if kind == "guest" and payload and payload.get("platform"):
+        platform = str(payload["platform"])[:30]
+    with db.connect() as conn:
+        conn.execute(
+            "INSERT INTO presence(peer_id, name, platform, kind, address, last_seen)"
+            " VALUES(?,?,?,?,?,?)"
+            " ON CONFLICT(peer_id) DO UPDATE SET name=excluded.name,"
+            " platform=excluded.platform, kind=excluded.kind, address=excluded.address,"
+            " last_seen=excluded.last_seen",
+            (peer_id, name, platform, kind, _client_ip(request), time.time()))
+        conn.commit()
+    return {
+        "self": {"id": peer_id, "name": name, "platform": platform, "kind": kind},
+        "peers": _presence_peers(exclude=peer_id),
+    }
+
+
+@app.get("/v1/presence")
+def presence_list(request: Request):
+    peer_id, _known = resolve_peer(request)
+    return {"peers": _presence_peers(exclude=peer_id)}
+
+
 @app.post("/v1/uploads/{uid}/accept")
 def upload_accept(uid: str):
     # FR-13: unknown-sender uploads wait here when auto-accept is OFF.

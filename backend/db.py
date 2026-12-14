@@ -57,6 +57,14 @@ CREATE TABLE IF NOT EXISTS settings (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL DEFAULT ''
 );
+CREATE TABLE IF NOT EXISTS presence (
+    peer_id TEXT PRIMARY KEY,
+    name TEXT NOT NULL DEFAULT '',
+    platform TEXT NOT NULL DEFAULT '',
+    kind TEXT NOT NULL DEFAULT 'device',
+    address TEXT NOT NULL DEFAULT '',
+    last_seen REAL NOT NULL
+);
 CREATE TABLE IF NOT EXISTS chunked (
     id TEXT PRIMARY KEY,
     peer_id TEXT NOT NULL DEFAULT 'local',

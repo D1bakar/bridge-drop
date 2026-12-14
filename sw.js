@@ -2,7 +2,7 @@
  * API (/v1/*) is always network-only: transfers must never serve stale bytes.
  * Bump CACHE when the shell changes.
  */
-const CACHE = 'bridge-v27';
+const CACHE = 'bridge-v28';
 const SHELL = [
   '/',
   '/send.html',
@@ -15,6 +15,7 @@ const SHELL = [
   '/css/pages.css',
   '/css/apple.css',
   '/js/api.js',
+  '/js/presence.js',
   '/js/mock.js',
   '/js/dropzone.js',
   '/js/upload.js',
