@@ -36,6 +36,11 @@
   <main>
     <h1 class="page-heading">Send.</h1>
 
+    <section class="devices-section" aria-label="Destination">
+      <span class="pill">To</span>
+      <ul class="devices" id="target-list"></ul>
+    </section>
+
     <section class="transfer" aria-label="Batch progress" aria-live="polite">
       <span class="transfer-pct" id="batch-pct"></span>
       <div class="transfer-line"><div class="transfer-fill" id="batch-fill"></div></div>
@@ -60,6 +65,7 @@
   </nav>
   <script src="js/api.js"></script>
   <script src="js/presence.js"></script>
+  <script src="js/incoming.js"></script>
   <script src="js/batch.js"></script>
   <script src="js/pwa.js"></script>
   <script src="js/tabbar.js"></script>

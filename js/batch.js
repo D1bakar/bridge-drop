@@ -118,7 +118,8 @@
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name: file.name, relPath: rel, size: file.size,
-          mime: file.type || '', client_key: clientKey }),
+          mime: file.type || '', client_key: clientKey,
+          target_id: (window.BridgeTarget && window.BridgeTarget.get()) || '' }),
       });
       var uid = init.data.uploadId;
       job.uploadId = uid;
