@@ -231,13 +231,23 @@
     return s ? s.value : '';
   }
 
+  // Last rendered feed state: polling skips identical payloads so armed
+  // delete links and scroll position survive the 4 s refresh.
+  var lastFeedSig = null;
+
   async function loadFeed(q) {
     var list = el('feed-list');
     if (!list) return;
     try {
       var out = await window.BridgeApi.json('/v1/feed' + (q ? '?q=' + encodeURIComponent(q) : ''));
+      var items = out.data.items;
+      var sig = items.map(function (it) {
+        return it.type + ':' + it.id + ':' + (it.status || '') + ':' + (it.created_at || '');
+      }).join('|');
+      if (sig === lastFeedSig) return;
+      lastFeedSig = sig;
       list.textContent = '';
-      if (!out.data.items.length) {
+      if (!items.length) {
         var li = document.createElement('li');
         li.className = 'recent-empty';
         var t = document.createElement('span');
@@ -247,7 +257,7 @@
         list.appendChild(li);
         return;
       }
-      out.data.items.forEach(function (item) {
+      items.forEach(function (item) {
         list.appendChild(item.type === 'snippet' ? snippetRow(item) : fileRow(item, out.base));
       });
     } catch (e) {
@@ -283,7 +293,16 @@
   }
 
   function initFeed() {
-    if (el('feed-list')) loadFeed('');
+    if (el('feed-list')) {
+      loadFeed('');
+      // Live feed: a file sent from the phone shows up without a reload.
+      setInterval(function () {
+        if (!document.hidden) loadFeed(currentQ());
+      }, 4000);
+      document.addEventListener('visibilitychange', function () {
+        if (!document.hidden) loadFeed(currentQ());
+      });
+    }
     var search = el('feed-search');
     if (search) {
       var timer = null;

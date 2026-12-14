@@ -5,13 +5,12 @@
  */
 
 const API_BASE = (() => {
+  // One source of truth for the backend origin (same-origin on :8000, hosted
+  // https origin, or LAN host:8000) lives in js/api.js.
   try {
-    if (window.location.port === "8000" && window.location.origin.startsWith("http")) {
-      return window.location.origin.replace(/\/$/, "");
-    }
+    if (window.BridgeApi && window.BridgeApi.base) return window.BridgeApi.base();
   } catch (_) {}
   const raw = window.location.hostname || "localhost";
-  // localhost can resolve to ::1 while uvicorn binds 127.0.0.1 — prefer IPv4.
   const host = raw === "localhost" ? "127.0.0.1" : raw;
   return `http://${host}:8000`;
 })();
@@ -51,6 +50,10 @@ function uploadFile(file) {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open("POST", `${API_BASE}/v1/files`);
+    try {
+      const tok = window.BridgeApi && window.BridgeApi.token ? window.BridgeApi.token() : "";
+      if (tok) xhr.setRequestHeader("X-Device-Token", tok);
+    } catch (_) {}
     xhr.upload.addEventListener("progress", (e) => {
       if (e.lengthComputable) {
         setDropLabel(`Uploading ${Math.round((e.loaded / e.total) * 100)}%`);
@@ -66,7 +69,12 @@ function uploadFile(file) {
         flashDone();
         resolve(JSON.parse(xhr.responseText));
       } else {
-        setDropLabel("Failed — try again");
+        let why = `Failed (${xhr.status}) — try again`;
+        try {
+          const j = JSON.parse(xhr.responseText);
+          if (j && j.detail) why = String(j.detail);
+        } catch (_) {}
+        setDropLabel(why);
         setTx(0);
         reject(new Error(`upload ${xhr.status}`));
       }
@@ -88,22 +96,29 @@ function uploadFile(file) {
 function initUpload() {
   const zone = document.getElementById("dropzone");
   if (!zone) return;
-  const sendFirst = (files) => {
+  // Every dropped/picked file goes, one after another; the old code silently
+  // sent only the first file of a multi-file drop.
+  const sendAll = async (files) => {
     if (!files || files.length === 0) return;
-    uploadFile(files[0])
-      .then(() => {
-        if (window.BridgeRecent) window.BridgeRecent.refresh();
-      })
-      .catch(() => {});
+    const list = Array.from(files);
+    for (let i = 0; i < list.length; i++) {
+      try {
+        if (list.length > 1) setDropLabel(`Uploading ${i + 1}/${list.length}…`);
+        await uploadFile(list[i]);
+      } catch (_) {
+        /* keep sending the rest */
+      }
+    }
+    if (window.BridgeRecent) window.BridgeRecent.refresh();
   };
   zone.addEventListener("drop", (e) => {
-    sendFirst(e.dataTransfer && e.dataTransfer.files);
+    sendAll(e.dataTransfer && e.dataTransfer.files);
   });
   // Phone path: no drag-drop on touch — native picker via the label.
   const picker = document.getElementById("file-input");
   if (picker) {
     picker.addEventListener("change", () => {
-      sendFirst(picker.files);
+      sendAll(picker.files);
       picker.value = ""; // allow re-picking the same file
     });
   }

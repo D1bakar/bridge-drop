@@ -16,9 +16,18 @@ const MOCK_RECENT = [
   { id: 'r-2', name: 'notes.txt', time: 'Today 09:12', meta: '2 KB', direction: 'Out' },
 ];
 
+// Last rendered state per list: polling skips identical payloads.
+let _lastDevicesSig = null;
+let _lastRecentSig = null;
+
 function renderDevices(devices = MOCK_DEVICES) {
   const list = document.getElementById('devices-list');
   if (!list) return;
+  // Polling calls this every few seconds; skip identical state so focus and
+  // in-flight row interactions (rename/revoke) are never clobbered.
+  const sig = JSON.stringify(devices);
+  if (sig === _lastDevicesSig) return;
+  _lastDevicesSig = sig;
   list.textContent = '';
   devices.forEach((d, i) => {
     const li = document.createElement('li');
@@ -64,7 +73,20 @@ document.addEventListener('DOMContentLoaded', () => {
   renderRecent();
   refreshDevicesFromServer();
   refreshRecentFromServer();
+  startLiveRefresh();
 });
+
+function startLiveRefresh(intervalMs = 4000) {
+  // "It appears on the other device in seconds" only holds if the open page
+  // actually updates: poll while visible, refresh instantly on return.
+  const tick = () => {
+    if (document.hidden) return;
+    if (document.getElementById('recent-list')) refreshRecentFromServer();
+    if (document.getElementById('devices-list')) refreshDevicesFromServer();
+  };
+  setInterval(tick, intervalMs);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) tick(); });
+}
 
 async function refreshDevicesFromServer() {
   // Real paired names when the backend is up; mock row otherwise.
@@ -286,6 +308,7 @@ window.BridgeRecent = { refresh: refreshRecentFromServer };
 
 function renderRecentEmpty() {
   // Design §6 empty state: heading text, one → link. No illustration.
+  _lastRecentSig = null;
   const list = document.getElementById('recent-list');
   if (!list) return;
   list.textContent = '';
@@ -310,6 +333,10 @@ function renderRecentEmpty() {
 function renderRecent(items = MOCK_RECENT, base = '') {
   const list = document.getElementById('recent-list');
   if (!list) return;
+  // Same anti-clobber rule as devices: re-render only on real change.
+  const sig = JSON.stringify(items);
+  if (sig === _lastRecentSig) return;
+  _lastRecentSig = sig;
   list.textContent = '';
   items.forEach((r) => {
     const li = document.createElement('li');
