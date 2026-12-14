@@ -24,6 +24,16 @@ def test_tokens_stay_verbatim():
     assert "prefers-color-scheme" not in tokens
 
 
+def test_dark_mode_repaints_hardcoded_light_surfaces():
+    # apple.css/home.css hardcode light surfaces (#f4f4f4 cards, light glass
+    # dock, light text halo). Dark must override them or text disappears.
+    css = client.get("/css/theme.css").text
+    assert "#302e2c" in css
+    assert "rgba(38, 37, 35, var(--glass-alpha))" in css
+    assert "rgba(38, 37, 35, 0.8)" in css  # inverted tab label halo
+    assert "rgba(0, 0, 0, 0.45)" in css  # inverted body sheen
+
+
 def test_every_page_loads_theme_and_dark_chrome():
     for page in ("/", "/send.html", "/history.html", "/pair.html", "/settings.html"):
         html = client.get(page).text
