@@ -12,9 +12,15 @@ uploads with resume, text/link snippets, persistent searchable history, QR pairi
 with trusted devices, save rules, settings. See `prd.md` for roadmap, `design.md`
 for the design system.
 
-## Run — one terminal
+## Run
 
-Double-click **`start-bridge.bat`**, or from `backend/`:
+**Linux / macOS / WSL** — one command (first run creates `.venv` and installs deps):
+
+```bash
+./start-bridge.sh
+```
+
+**Windows** — double-click **`start-bridge.bat`**, or from `backend/`:
 
 ```powershell
 python -m uvicorn app:app --reload --host 0.0.0.0 --port 8000
@@ -25,10 +31,27 @@ double-click `start-bridge.bat` (needs Python 3.12+ once). Same app, same flow.
 
 Startup prints `PC: http://127.0.0.1:8000/` + `Phone (same Wi-Fi): http://<LAN-IP>:8000/`.
 Open the first on the PC, the second on the phone (same Wi-Fi). Keep the window open.
+Set `BRIDGE_PORT` to bind another port (`BRIDGE_PORT=9000 ./start-bridge.sh`).
+
+On Debian/Ubuntu the first run may need `sudo apt install python3-venv python3-pip`.
 
 Windows note: if the phone can't reach the PC, set Wi-Fi to Private
 (Settings → Network) and allow Python on the firewall prompt. Public profile
 blocks inbound (prd §11).
+
+### WSL
+
+WSL2 sits behind a NAT, so a phone cannot open the WSL IP directly. Either enable
+mirrored networking (`[wsl2] networkingMode=mirrored` in `.wslconfig`, Windows 11+),
+or forward the port from Windows in an admin PowerShell:
+
+```powershell
+netsh interface portproxy add v4tov4 listenport=8000 listenaddress=0.0.0.0 connectport=8000 connectaddress=<WSL-IP>
+New-NetFirewallRule -DisplayName Bridge -Direction Inbound -LocalPort 8000 -Protocol TCP -Action Allow
+```
+
+Then open `http://<WINDOWS-LAN-IP>:8000/` on the phone. Startup prints these
+commands with your current WSL IP.
 
 ## Everyday flows
 
@@ -88,6 +111,17 @@ no telemetry, nothing leaves the LAN.
 - `js/pair-page.js`, `js/settings-page.js` — Pair + Settings screens
 - `backend/app.py`, `backend/db.py` — API + storage
 - `backend/test_*.py` — suite (`python -m pytest backend -q`)
+
+## Development
+
+```bash
+python3 -m venv .venv
+.venv/bin/pip install -r backend/requirements.txt pytest httpx
+.venv/bin/python -m pytest backend -q
+```
+
+CI runs the same suite on every push and pull request
+(`.github/workflows/tests.yml`).
 
 ## Honest scope (what this build is not)
 
