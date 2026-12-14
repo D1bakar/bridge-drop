@@ -1,12 +1,15 @@
-/* Bridge presence - who is nearby right now.
+/* Bridge presence - who is nearby right now, and where a send goes.
  * Every open page checks in every 10 s; the server expires rows after 30 s,
- * so a closed tab quietly disappears. Home renders the nearby device list.
+ * so a closed tab quietly disappears. Home renders the nearby list, Send
+ * renders the destination picker (window.BridgeTarget).
  */
 
 (function () {
   'use strict';
 
   var TICK = 10000;
+  var selectedId = ''; // '' means the computer running Bridge
+  var serverName = 'This computer';
 
   function platformGuess() {
     var ua = navigator.userAgent || '';
@@ -18,7 +21,41 @@
     return 'Browser';
   }
 
-  function render(peers) {
+  function deviceRow(name, meta, selected, onPick) {
+    var li = document.createElement('li');
+    li.className = 'device' + (selected ? ' is-selected' : '');
+    var main = document.createElement('div');
+    main.className = 'device-main';
+    var metaEl = document.createElement('span');
+    metaEl.className = 'device-meta';
+    metaEl.textContent = meta;
+    var nameEl = document.createElement('span');
+    nameEl.className = 'device-name';
+    nameEl.textContent = name;
+    if (selected) {
+      var arrow = document.createElement('span');
+      arrow.setAttribute('aria-hidden', 'true');
+      arrow.textContent = ' →';
+      nameEl.appendChild(arrow);
+    }
+    main.appendChild(metaEl);
+    main.appendChild(nameEl);
+    li.appendChild(main);
+    if (onPick) {
+      li.addEventListener('click', onPick);
+      li.setAttribute('tabindex', '0');
+      li.setAttribute('role', 'button');
+      li.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          onPick();
+        }
+      });
+    }
+    return li;
+  }
+
+  function renderNearby(peers) {
     var list = document.getElementById('nearby-list');
     if (!list) return;
     list.textContent = '';
@@ -38,25 +75,36 @@
       return;
     }
     peers.forEach(function (p) {
-      var li = document.createElement('li');
-      li.className = 'device';
-      var main = document.createElement('div');
-      main.className = 'device-main';
-      var meta = document.createElement('span');
-      meta.className = 'device-meta';
-      meta.textContent = p.platform || 'Device';
-      var name = document.createElement('span');
-      name.className = 'device-name';
-      name.textContent = p.name || 'Device';
-      main.appendChild(meta);
-      main.appendChild(name);
-      li.appendChild(main);
+      var li = deviceRow(p.name || 'Device', p.platform || 'Device', false, null);
       var pill = document.createElement('span');
       pill.className = 'pill';
       pill.textContent = 'Online';
       li.appendChild(pill);
       list.appendChild(li);
     });
+  }
+
+  function renderTargets(peers) {
+    var list = document.getElementById('target-list');
+    if (!list) return;
+    var options = [{ id: '', name: serverName, platform: 'Computer' }].concat(
+      peers.map(function (p) {
+        return { id: p.id, name: p.name || 'Device', platform: p.platform || 'Device' };
+      })
+    );
+    if (!options.some(function (o) { return o.id === selectedId; })) selectedId = '';
+    list.textContent = '';
+    options.forEach(function (o) {
+      list.appendChild(deviceRow(o.name, o.platform, o.id === selectedId, function () {
+        selectedId = o.id;
+        renderTargets(peers);
+      }));
+    });
+  }
+
+  function render(peers) {
+    renderNearby(peers);
+    renderTargets(peers);
   }
 
   async function beat() {
@@ -73,7 +121,19 @@
     }
   }
 
+  async function loadServerName() {
+    try {
+      var out = await window.BridgeApi.json('/v1/info');
+      if (out.data && out.data.name) serverName = out.data.name;
+    } catch (_) {}
+  }
+
+  window.BridgeTarget = {
+    get: function () { return selectedId; },
+  };
+
   document.addEventListener('DOMContentLoaded', function () {
+    loadServerName();
     beat();
     setInterval(beat, TICK);
     document.addEventListener('visibilitychange', function () {

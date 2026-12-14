@@ -334,3 +334,30 @@ main {
     padding: var(--surface-pad);
   }
 }
+
+/* Incoming takeover - full-canvas accept sheet (design §5: no floating cards). */
+.takeover {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  overflow-y: auto;
+  background: var(--color-canvas);
+  color: var(--color-ink);
+  padding:
+    calc(var(--edge) + env(safe-area-inset-top))
+    calc(var(--edge) + env(safe-area-inset-right))
+    calc(var(--edge) + env(safe-area-inset-bottom))
+    calc(var(--edge) + env(safe-area-inset-left));
+}
+
+.takeover-title {
+  margin: 0;
+  font-size: var(--text-heading-sm);
+  line-height: var(--leading-heading-sm);
+  letter-spacing: var(--tracking-heading-sm);
+  font-weight: var(--weight-regular);
+  max-width: 12ch;
+}
