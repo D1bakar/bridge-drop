@@ -53,6 +53,17 @@ New-NetFirewallRule -DisplayName Bridge -Direction Inbound -LocalPort 8000 -Prot
 Then open `http://<WINDOWS-LAN-IP>:8000/` on the phone. Startup prints these
 commands with your current WSL IP.
 
+### Phone as hotspot or USB tethering
+
+Connect the PC to the phone's hotspot (or USB tether) and keep Bridge running on
+the PC. Startup lists every address it found - use the one on the phone's
+network. The Pair page lists them too; tap an address to point the QR at it.
+If the phone cannot connect, allow Bridge/Python on the Private network profile:
+Windows often marks tethering adapters as Public, which blocks inbound.
+
+A phone on mobile data alone (not sharing its connection) is on a different
+network entirely - Bridge is LAN-only and cannot reach it without a relay.
+
 ### Install as a desktop app (Linux)
 
 ```bash
