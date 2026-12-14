@@ -27,26 +27,57 @@
     return m ? m[1] : '';
   }
 
+  var currentCode = '';
+  var chosenHost = '';
+
+  function qrSrc(code) {
+    var q = '/v1/pair/qr?code=' + encodeURIComponent(code);
+    if (chosenHost) q += '&host=' + encodeURIComponent(chosenHost);
+    return window.BridgeApi.base() + q;
+  }
+
   async function showCode(code) {
+    currentCode = code;
     el('pair-code').textContent = code.split('').join(' ');
     const img = el('pair-qr');
     img.style.display = 'none';
     img.onload = () => { img.style.display = ''; };
-    img.src = window.BridgeApi.base() + '/v1/pair/qr?code=' + encodeURIComponent(code);
+    img.src = qrSrc(code);
     el('pair-hint').textContent = 'Scan with the phone camera. Expires in 5 minutes, one use.';
+  }
+
+  function renderAddresses(info) {
+    // A PC can be on several networks (home Wi-Fi + phone hotspot). List every
+    // address the phone might reach; tapping one points the QR at it.
+    var box = el('lan-url');
+    if (!box) return;
+    box.textContent = '';
+    var urls = info && info.lan_urls && info.lan_urls.length
+      ? info.lan_urls
+      : (info && info.lan_url ? [info.lan_url] : []);
+    urls.forEach(function (u, i) {
+      var a = document.createElement('a');
+      a.className = 'action-secondary';
+      a.href = '#';
+      a.textContent = (i === 0 ? 'Phone opens ' : 'or ') + u;
+      a.addEventListener('click', function (e) {
+        e.preventDefault();
+        try { chosenHost = new URL(u).hostname; } catch (_) { chosenHost = ''; }
+        if (currentCode) showCode(currentCode);
+        el('pair-hint').textContent = 'QR points at ' + u + '. Expires in 5 minutes, one use.';
+      });
+      box.appendChild(a);
+      if (i < urls.length - 1) box.appendChild(document.createElement('br'));
+    });
   }
 
   async function newCode() {
     try {
       var out = await window.BridgeApi.json('/v1/pair/code', { method: 'POST' });
+      chosenHost = '';
       showCode(out.data.code);
-      // prd §11: show the exact address the phone must open, no guessing.
       var info = await window.BridgeApi.json('/v1/info').catch(function () { return null; });
-      if (info && info.data && info.data.lan_url) {
-        el('lan-url').textContent = 'Phone opens ' + info.data.lan_url;
-      } else {
-        el('lan-url').textContent = '';
-      }
+      renderAddresses(info && info.data);
     } catch (e) {
       window.BridgeApi.toast('Pairing offline — check that Bridge is running.');
     }
