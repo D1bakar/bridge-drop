@@ -4,7 +4,7 @@ from fastapi.testclient import TestClient
 
 import app as backend_app
 
-client = TestClient(backend_app.app)
+client = TestClient(backend_app.app, client=("127.0.0.1", 50000))
 
 
 def test_info_has_lan_url():

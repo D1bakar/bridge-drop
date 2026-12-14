@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 import app as backend_app
 
 ROOT = Path(__file__).resolve().parent.parent
-client = TestClient(backend_app.app)
+client = TestClient(backend_app.app, client=("127.0.0.1", 50000))
 
 
 def test_version_file_matches_info():

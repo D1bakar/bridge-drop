@@ -25,7 +25,7 @@ def test_pair_url_echoes_request_host():
     import app as backend_app
     from fastapi.testclient import TestClient
 
-    c = TestClient(backend_app.app)
+    c = TestClient(backend_app.app, client=("127.0.0.1", 50000))
     body = c.post("/v1/pair/code", headers={
         "host": "bridge-demo.vercel.app", "x-forwarded-proto": "https"}).json()
     assert body["url"] == f"https://bridge-demo.vercel.app/?code={body['code']}"
@@ -53,7 +53,7 @@ def test_path_restore_middleware_routes_rewritten_calls():
         spec.loader.exec_module(mod)
         from fastapi.testclient import TestClient
 
-        c = TestClient(mod.app)
+        c = TestClient(mod.app, client=("127.0.0.1", 50000))
         assert c.get("/api/index", params={"__route": "/v1/info"}).status_code == 200
         assert c.get("/api/index").status_code == 404  # no route, no restore
     finally:
