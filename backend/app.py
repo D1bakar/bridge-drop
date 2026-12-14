@@ -27,6 +27,37 @@ import db
 db.init_db()  # idempotent; keeps tests + first boot on the same schema
 
 
+_WSL_HOST_IPS: list[str] | None = None
+
+
+def _windows_host_addresses() -> list[str]:
+    """LAN addresses of the Windows host when Bridge runs inside WSL.
+
+    A phone can never reach the WSL NAT address; it reaches Windows, which
+    forwards the port (portproxy or mirrored networking). PowerShell is only
+    consulted once per process because it costs about a second.
+    """
+    global _WSL_HOST_IPS
+    if _WSL_HOST_IPS is not None:
+        return _WSL_HOST_IPS
+    ips: list[str] = []
+    try:
+        out = subprocess.run(
+            ["powershell.exe", "-NoProfile", "-Command",
+             "(Get-NetIPAddress -AddressFamily IPv4 | Where-Object "
+             "{$_.IPAddress -notlike '127.*' -and $_.IPAddress -notlike '169.254.*' "
+             "-and $_.InterfaceAlias -notmatch 'Loopback|vEthernet'}).IPAddress"],
+            capture_output=True, text=True, timeout=8).stdout
+        for line in out.splitlines():
+            ip = line.strip()
+            if re.fullmatch(r"\d{1,3}(?:\.\d{1,3}){3}", ip):
+                ips.append(ip)
+    except (OSError, subprocess.SubprocessError):
+        pass
+    _WSL_HOST_IPS = ips
+    return ips
+
+
 def local_addresses() -> list[str]:
     """Every IPv4 the phone might reach, best first (never loopback).
 
@@ -35,6 +66,9 @@ def local_addresses() -> list[str]:
     phone is on, so collect them all and let the UI pick.
     """
     ips: list[str] = []
+    if is_wsl():
+        # Phone-reachable first: the Windows host, never the WSL NAT address.
+        ips.extend(_windows_host_addresses())
     # 1. The interface carrying the default route (normal single-network case).
     try:
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:

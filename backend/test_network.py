@@ -42,3 +42,37 @@ def test_qr_host_override_is_validated():
     assert client.get("/v1/pair/qr", params={"code": code, "host": good}).status_code == 200
     assert client.get("/v1/pair/qr",
                       params={"code": code, "host": "10.9.9.9"}).status_code == 422
+
+
+def test_wsl_prefers_the_windows_host_address(monkeypatch):
+    # Regression: on WSL the phone got the NAT address (172.x) and could not
+    # reach it; the Windows host address is the one that works.
+    import app as backend
+
+    monkeypatch.setattr(backend, "is_wsl", lambda: True)
+    monkeypatch.setattr(backend, "_windows_host_addresses", lambda: ["10.222.24.12"])
+    addrs = backend.local_addresses()
+    assert addrs[0] == "10.222.24.12"
+    assert addrs.count("10.222.24.12") == 1
+    body = client.get("/v1/info").json()
+    assert body["lan_url"] == "http://10.222.24.12:8000/"
+    assert body["lan_urls"][0] == "http://10.222.24.12:8000/"
+
+
+def test_wsl_host_lookup_is_cached(monkeypatch):
+    import app as backend
+
+    calls = []
+
+    class Result:
+        stdout = "10.0.0.5\n"
+
+    def fake_run(*args, **kwargs):
+        calls.append(args)
+        return Result()
+
+    monkeypatch.setattr(backend, "_WSL_HOST_IPS", None)
+    monkeypatch.setattr(backend.subprocess, "run", fake_run)
+    assert backend._windows_host_addresses() == ["10.0.0.5"]
+    assert backend._windows_host_addresses() == ["10.0.0.5"]
+    assert len(calls) == 1
