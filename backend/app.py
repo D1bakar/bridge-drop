@@ -633,6 +633,17 @@ def _get_upload(uid: str) -> dict:
         return dict(row)
 
 
+def _require_space(need: int) -> None:
+    # PRD §10: never start a transfer the disk cannot hold.
+    try:
+        free = shutil.disk_usage(UPLOAD_ROOT).free
+    except OSError:
+        return
+    if need > free:
+        raise HTTPException(status_code=507,
+                            detail="not enough disk space on the receiving device")
+
+
 @app.post("/v1/uploads/init", status_code=201)
 def uploads_init(payload: dict, request: Request):
     peer_id, _known = resolve_peer(request)
@@ -662,8 +673,10 @@ def uploads_init(payload: dict, request: Request):
                 (peer_id, client_key, size)).fetchone()
             if row:
                 u = dict(row)
+                _require_space(max(0, size - u["bytes_done"]))
                 return {"uploadId": u["id"], "offset": u["bytes_done"],
                         "size": u["size"], "resumed": True}
+    _require_space(size)
     uid = uuid.uuid4().hex[:12]
     save_dir = ""
     sub = rule_dir_for(name)

@@ -157,6 +157,15 @@ def test_chunk_refuses_when_staging_lost_bytes():
     assert client.delete(f"/v1/uploads/{uid}").status_code == 200
 
 
+def test_init_rejects_when_disk_is_full(monkeypatch):
+    from collections import namedtuple
+
+    Usage = namedtuple("usage", "total used free")
+    monkeypatch.setattr("app.shutil.disk_usage", lambda _p: Usage(100, 99, 1))
+    r = client.post("/v1/uploads/init", json={"name": "huge.bin", "size": 10})
+    assert r.status_code == 507
+
+
 def test_send_page_sends_stable_key():
     js = client.get("/js/batch.js").text
     assert "client_key" in js
