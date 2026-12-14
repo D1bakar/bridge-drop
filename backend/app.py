@@ -707,6 +707,16 @@ def _get_upload(uid: str) -> dict:
         return dict(row)
 
 
+def _owned_upload(uid: str, request: Request) -> dict:
+    # A device can only drive its own upload; the PC owns the server and may
+    # inspect or cancel anything.
+    u = _get_upload(uid)
+    caller, _known = resolve_peer(request)
+    if caller != "local" and u["peer_id"] != caller:
+        raise HTTPException(status_code=403, detail="not your upload")
+    return u
+
+
 def _require_space(need: int) -> None:
     # PRD §10: never start a transfer the disk cannot hold.
     try:
@@ -793,8 +803,8 @@ def _staged_size(u: dict) -> int:
 
 
 @app.get("/v1/uploads/{uid}/status")
-def upload_status(uid: str):
-    u = _get_upload(uid)
+def upload_status(uid: str, request: Request):
+    u = _owned_upload(uid, request)
     offset = u["bytes_done"]
     if u["status"] == "uploading":
         actual = _staged_size(u)
@@ -811,7 +821,7 @@ def upload_status(uid: str):
 
 @app.put("/v1/uploads/{uid}/chunk")
 async def upload_chunk(uid: str, request: Request, offset: int = 0):
-    u = _get_upload(uid)
+    u = _owned_upload(uid, request)
     if u["status"] != "uploading":
         raise HTTPException(status_code=409, detail=f"upload {u['status']}")
     if offset != u["bytes_done"]:
@@ -844,7 +854,8 @@ async def upload_chunk(uid: str, request: Request, offset: int = 0):
 
 
 @app.post("/v1/uploads/{uid}/complete")
-def upload_complete(uid: str, payload: dict | None = None):
+def upload_complete(uid: str, request: Request, payload: dict | None = None):
+    _owned_upload(uid, request)
     return _finalize_upload(uid, payload, force=False)
 
 
@@ -909,8 +920,8 @@ def _finalize_upload(uid: str, payload: dict | None, force: bool):
 
 
 @app.delete("/v1/uploads/{uid}")
-def upload_cancel(uid: str):
-    u = _get_upload(uid)
+def upload_cancel(uid: str, request: Request):
+    u = _owned_upload(uid, request)
     tmp = UPLOAD_ROOT / u["tmp_name"]
     try:
         if tmp.exists():
@@ -1132,9 +1143,9 @@ def presence_list(request: Request):
 
 
 @app.post("/v1/uploads/{uid}/accept")
-def upload_accept(uid: str):
+def upload_accept(uid: str, request: Request):
     # FR-13: unknown-sender uploads wait here when auto-accept is OFF.
-    u = _get_upload(uid)
+    u = _owned_upload(uid, request)
     if u["status"] != "pending":
         raise HTTPException(status_code=409, detail=f"upload {u['status']}")
     with db.connect() as conn:
@@ -1145,11 +1156,11 @@ def upload_accept(uid: str):
 
 
 @app.post("/v1/uploads/{uid}/decline")
-def upload_decline(uid: str):
-    u = _get_upload(uid)
+def upload_decline(uid: str, request: Request):
+    u = _owned_upload(uid, request)
     if u["status"] != "pending":
         raise HTTPException(status_code=409, detail=f"upload {u['status']}")
-    upload_cancel(uid)
+    upload_cancel(uid, request)
     return {"ok": True, "declined": True}
 
 
