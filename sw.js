@@ -13,6 +13,7 @@ const SHELL = [
   '/css/tokens.css',
   '/css/home.css',
   '/css/pages.css',
+  '/css/theme.css',
   '/css/apple.css',
   '/js/api.js',
   '/js/onboarding.js',
