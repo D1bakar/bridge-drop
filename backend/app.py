@@ -310,6 +310,13 @@ def root():
 _PAGES = {"send.html", "history.html", "pair.html", "settings.html"}
 
 
+@app.get("/health")
+def health():
+    # Liveness probe for supervisors, systemd and monitoring: no auth, no data.
+    # Must be declared before the /{page} catch-all.
+    return {"ok": True}
+
+
 @app.get("/{page}")
 def page(page: str):
     # App screens as separate pages (no SPA router — works in any phone browser).
