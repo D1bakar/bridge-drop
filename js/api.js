@@ -56,17 +56,17 @@
     // Try each candidate base; return {base, res} for the first that connects.
     var errors = [];
     var list = candidates();
-    for (var i = 0; i < list.length; i++) {
-      var ctrl = new AbortController();
-      var timer = setTimeout(function () { ctrl.abort(); }, 6000);
+    for (let i = 0; i < list.length; i++) {
+      const ctrl = new AbortController();
+      const timer = setTimeout(function () { ctrl.abort(); }, 6000);
       try {
-        var headers = {};
+        const headers = {};
         if (options && options.headers) {
           Object.keys(options.headers).forEach(function (k) { headers[k] = options.headers[k]; });
         }
-        var t = token();
+        const t = token();
         if (t) headers['X-Device-Token'] = t;
-        var res = await fetch(list[i] + path, Object.assign({}, options, {
+        const res = await fetch(list[i] + path, Object.assign({}, options, {
           headers: headers,
           signal: options && options.signal ? options.signal : ctrl.signal,
         }));
