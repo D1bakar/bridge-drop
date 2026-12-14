@@ -166,6 +166,26 @@ def test_init_rejects_when_disk_is_full(monkeypatch):
     assert r.status_code == 507
 
 
+def test_sweep_removes_stale_keeps_fresh():
+    from app import sweep_staging
+
+    fresh = client.post("/v1/uploads/init", json={"name": "fresh.bin", "size": 100}).json()["uploadId"]
+    assert _put(fresh, b"x" * 4, 0).status_code == 200
+    stale = client.post("/v1/uploads/init", json={"name": "stale.bin", "size": 100}).json()["uploadId"]
+    assert _put(stale, b"y" * 4, 0).status_code == 200
+    with db.connect() as conn:
+        conn.execute("UPDATE chunked SET created_at=0 WHERE id=?", (stale,))
+        conn.commit()
+    orphan = UPLOAD_ROOT / ".up-orphan.part"
+    orphan.write_bytes(b"junk")
+
+    assert sweep_staging(max_age_days=7) == 2
+    assert (UPLOAD_ROOT / f".up-{fresh}.part").exists()
+    assert not (UPLOAD_ROOT / f".up-{stale}.part").exists()
+    assert not orphan.exists()
+    assert client.get(f"/v1/uploads/{stale}/status").json()["status"] == "cancelled"
+
+
 def test_send_page_sends_stable_key():
     js = client.get("/js/batch.js").text
     assert "client_key" in js

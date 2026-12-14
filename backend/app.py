@@ -72,6 +72,7 @@ async def lifespan(app: FastAPI):
     # M0 gate (prd §4): print what the phone browser must open.
     # --host 0.0.0.0 required; localhost alone is unreachable from the phone.
     db.init_db()
+    sweep_staging()
     # Defaults for a fresh install (PRD FR-30). Never overwrite user choices.
     if not db.get_setting("device_name"):
         db.set_setting("device_name", "My PC")
@@ -1146,6 +1147,50 @@ def reconcile_history() -> int:
             conn.commit()
         added += 1
     return added
+
+
+_STALE_UPLOAD_DAYS = 7
+
+
+def sweep_staging(max_age_days: float = _STALE_UPLOAD_DAYS) -> int:
+    """Drop abandoned staging files so crashes don't leak disk forever.
+
+    Keeps fresh resumable uploads and anything waiting for accept; removes
+    orphan .up-*.part files, cancelled/done leftovers, and expires old
+    'uploading' rows. Returns the number of staging files removed.
+    """
+    import time
+
+    cutoff = time.time() - max_age_days * 86400
+    removed = 0
+    with db.connect() as conn:
+        rows = {
+            r["tmp_name"]: dict(r)
+            for r in conn.execute("SELECT id, tmp_name, status, created_at FROM chunked")
+        }
+        for part in UPLOAD_ROOT.glob(".up-*.part"):
+            row = rows.get(part.name)
+            stale = (
+                row is None
+                or row["status"] in ("cancelled", "done")
+                or (row["status"] == "uploading" and row["created_at"] < cutoff)
+            )
+            if not stale:
+                continue
+            try:
+                part.unlink()
+                removed += 1
+            except OSError:
+                continue
+            if row is not None and row["status"] == "uploading":
+                conn.execute(
+                    "UPDATE chunked SET status='cancelled', bytes_done=0 WHERE id=?",
+                    (row["id"],))
+        conn.execute(
+            "UPDATE chunked SET status='cancelled' WHERE status='uploading' AND created_at < ?",
+            (cutoff,))
+        conn.commit()
+    return removed
 
 
 reconcile_history()
