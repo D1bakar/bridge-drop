@@ -7,7 +7,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 
 from fastapi.testclient import TestClient  # noqa: E402
 
-from app import UPLOAD_ROOT, app  # noqa: E402
+from app import UPLOAD_ROOT, app, unique_path  # noqa: E402
 
 client = TestClient(app, client=("127.0.0.1", 50000))
 
@@ -74,6 +74,22 @@ def test_download_guards():
     assert client.get("/v1/files/.gitkeep").status_code == 404
     assert client.get("/v1/files/..%2Fapp.py").status_code in (404, 422)
     _clean("app.py")
+
+
+def test_collision_rename_stays_in_target_folder():
+    import shutil
+
+    folder = UPLOAD_ROOT / "collision-folder"
+    shutil.rmtree(folder, ignore_errors=True)
+    folder.mkdir(parents=True)
+    try:
+        (folder / "clip.mp4").write_bytes(b"first")
+        target = unique_path("clip.mp4", folder)
+        assert target == folder / "clip (1).mp4", target
+        # never leaks into the upload root
+        assert not (UPLOAD_ROOT / "clip (1).mp4").exists()
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
 
 
 def test_list_kinds():

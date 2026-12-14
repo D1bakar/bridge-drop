@@ -11,3 +11,12 @@ def test_info_has_lan_url():
     body = client.get("/v1/info").json()
     assert body["lan_url"].startswith("http://")
     assert body["lan_url"].endswith(":8000/")
+
+
+def test_info_reports_host_platform():
+    import platform
+
+    body = client.get("/v1/info").json()
+    expected = {"Darwin": "macOS", "Windows": "Windows", "Linux": "Linux"}.get(
+        platform.system(), platform.system())
+    assert body["platform"] == expected

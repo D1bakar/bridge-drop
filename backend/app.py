@@ -11,6 +11,8 @@ from pathlib import Path
 import hashlib
 import mimetypes
 import os
+import platform
+import shutil
 import socket
 import uuid
 from contextlib import asynccontextmanager
@@ -37,19 +39,48 @@ def get_lan_ip() -> str:
     return "127.0.0.1"
 
 
+# The bind port is set by the start script/uvicorn; the app only needs it for
+# the URLs it prints and hands to the phone (QR + /v1/info).
+PORT = os.environ.get("BRIDGE_PORT", "8000")
+
+
+def host_platform() -> str:
+    """Human name of the machine running the bridge."""
+    system = platform.system() or "PC"
+    return {"Darwin": "macOS", "Windows": "Windows", "Linux": "Linux"}.get(system, system)
+
+
+def is_wsl() -> bool:
+    return bool(os.environ.get("WSL_DISTRO_NAME")) or "microsoft" in platform.release().lower()
+
+
+def print_lan_hint(ip: str) -> None:
+    print(f"Bridge up - Phone (same Wi-Fi): http://{ip}:{PORT}/", flush=True)
+    if is_wsl():
+        # WSL2 sits behind a NAT: the phone cannot open the WSL IP directly.
+        print("WSL note: a phone cannot reach the WSL2 IP directly.", flush=True)
+        print("  A) Windows 11+: enable mirrored networking in .wslconfig", flush=True)
+        print("     ([wsl2] networkingMode=mirrored) and restart WSL, or", flush=True)
+        print("  B) on Windows (admin) forward the port to WSL:", flush=True)
+        print(f"     netsh interface portproxy add v4tov4 listenport={PORT} listenaddress=0.0.0.0 connectport={PORT} connectaddress={ip}", flush=True)
+        print(f"     New-NetFirewallRule -DisplayName Bridge -Direction Inbound -LocalPort {PORT} -Protocol TCP -Action Allow", flush=True)
+        print(f"  Then open http://<WINDOWS-LAN-IP>:{PORT}/ on the phone.", flush=True)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # M0 gate (prd §4): print what the phone browser must open.
     # --host 0.0.0.0 required; localhost alone is unreachable from the phone.
     db.init_db()
+    sweep_staging()
     # Defaults for a fresh install (PRD FR-30). Never overwrite user choices.
     if not db.get_setting("device_name"):
         db.set_setting("device_name", "My PC")
     if not db.get_setting("auto_accept"):
         db.set_setting("auto_accept", "1")
     ip = get_lan_ip()
-    print("Bridge M0 up — PC:   http://127.0.0.1:8000/", flush=True)
-    print(f"Bridge M0 up — Phone (same Wi-Fi): http://{ip}:8000/", flush=True)
+    print(f"Bridge up - PC:   http://127.0.0.1:{PORT}/", flush=True)
+    print_lan_hint(ip)
     yield
 
 
@@ -317,7 +348,9 @@ def unique_path(name: str, root: Path | None = None) -> Path:
         ext = "." + ext
     i = 1
     while True:
-        candidate = UPLOAD_ROOT / f"{stem} ({i}){ext}"
+        # Collision rename must stay in the same folder as the original
+        # (save rule / preserved folder send), never fall back to the root.
+        candidate = base / f"{stem} ({i}){ext}"
         if not candidate.exists():
             return candidate
         i += 1
@@ -357,12 +390,12 @@ def info():
     return {
         "id": "pc-1",
         "name": db.get_setting("device_name", "My PC") or "My PC",
-        "platform": "Windows",
+        "platform": host_platform(),
         "version": app_version(),
         "capabilities": ["info", "files", "snippets", "chunked", "pair"],
         "trusted": True,
         # Pair hint (prd §11): phone browser must open this exact URL.
-        "lan_url": f"http://{get_lan_ip()}:8000/",
+        "lan_url": f"http://{get_lan_ip()}:{PORT}/",
     }
 
 
@@ -628,6 +661,17 @@ def _get_upload(uid: str) -> dict:
         return dict(row)
 
 
+def _require_space(need: int) -> None:
+    # PRD §10: never start a transfer the disk cannot hold.
+    try:
+        free = shutil.disk_usage(UPLOAD_ROOT).free
+    except OSError:
+        return
+    if need > free:
+        raise HTTPException(status_code=507,
+                            detail="not enough disk space on the receiving device")
+
+
 @app.post("/v1/uploads/init", status_code=201)
 def uploads_init(payload: dict, request: Request):
     peer_id, _known = resolve_peer(request)
@@ -657,8 +701,10 @@ def uploads_init(payload: dict, request: Request):
                 (peer_id, client_key, size)).fetchone()
             if row:
                 u = dict(row)
+                _require_space(max(0, size - u["bytes_done"]))
                 return {"uploadId": u["id"], "offset": u["bytes_done"],
                         "size": u["size"], "resumed": True}
+    _require_space(size)
     uid = uuid.uuid4().hex[:12]
     save_dir = ""
     sub = rule_dir_for(name)
@@ -684,10 +730,28 @@ def uploads_init(payload: dict, request: Request):
     return {"uploadId": uid, "offset": 0, "size": size, "resumed": False}
 
 
+def _staged_size(u: dict) -> int:
+    # The staging file is the real byte count; the DB offset is only a cache.
+    try:
+        return (UPLOAD_ROOT / u["tmp_name"]).stat().st_size
+    except OSError:
+        return 0
+
+
 @app.get("/v1/uploads/{uid}/status")
 def upload_status(uid: str):
     u = _get_upload(uid)
-    return {"uploadId": uid, "offset": u["bytes_done"], "size": u["size"],
+    offset = u["bytes_done"]
+    if u["status"] == "uploading":
+        actual = _staged_size(u)
+        if actual != offset:
+            # Crash/cleanup truncated or removed the staging file: report the
+            # truth so the client resumes from real bytes, never appends a hole.
+            with db.connect() as conn:
+                conn.execute("UPDATE chunked SET bytes_done=? WHERE id=?", (actual, uid))
+                conn.commit()
+            offset = actual
+    return {"uploadId": uid, "offset": offset, "size": u["size"],
             "status": u["status"]}
 
 
@@ -697,6 +761,12 @@ async def upload_chunk(uid: str, request: Request, offset: int = 0):
     if u["status"] != "uploading":
         raise HTTPException(status_code=409, detail=f"upload {u['status']}")
     if offset != u["bytes_done"]:
+        raise HTTPException(status_code=409, detail="offset mismatch")
+    staged = _staged_size(u)
+    if staged != u["bytes_done"]:
+        with db.connect() as conn:
+            conn.execute("UPDATE chunked SET bytes_done=? WHERE id=?", (staged, uid))
+            conn.commit()
         raise HTTPException(status_code=409, detail="offset mismatch")
     # Raw bytes body; bounded per request so RAM never holds the whole file.
     body = await request.body()
@@ -821,7 +891,7 @@ def public_base_url(request: Request) -> str:
             return f"{scheme}://{host}"
     except Exception:
         pass
-    return f"http://{get_lan_ip()}:8000"
+    return f"http://{get_lan_ip()}:{PORT}"
 
 
 @app.post("/v1/pair/code", status_code=201)
@@ -1104,6 +1174,50 @@ def reconcile_history() -> int:
             conn.commit()
         added += 1
     return added
+
+
+_STALE_UPLOAD_DAYS = 7
+
+
+def sweep_staging(max_age_days: float = _STALE_UPLOAD_DAYS) -> int:
+    """Drop abandoned staging files so crashes don't leak disk forever.
+
+    Keeps fresh resumable uploads and anything waiting for accept; removes
+    orphan .up-*.part files, cancelled/done leftovers, and expires old
+    'uploading' rows. Returns the number of staging files removed.
+    """
+    import time
+
+    cutoff = time.time() - max_age_days * 86400
+    removed = 0
+    with db.connect() as conn:
+        rows = {
+            r["tmp_name"]: dict(r)
+            for r in conn.execute("SELECT id, tmp_name, status, created_at FROM chunked")
+        }
+        for part in UPLOAD_ROOT.glob(".up-*.part"):
+            row = rows.get(part.name)
+            stale = (
+                row is None
+                or row["status"] in ("cancelled", "done")
+                or (row["status"] == "uploading" and row["created_at"] < cutoff)
+            )
+            if not stale:
+                continue
+            try:
+                part.unlink()
+                removed += 1
+            except OSError:
+                continue
+            if row is not None and row["status"] == "uploading":
+                conn.execute(
+                    "UPDATE chunked SET status='cancelled', bytes_done=0 WHERE id=?",
+                    (row["id"],))
+        conn.execute(
+            "UPDATE chunked SET status='cancelled' WHERE status='uploading' AND created_at < ?",
+            (cutoff,))
+        conn.commit()
+    return removed
 
 
 reconcile_history()
