@@ -6,6 +6,8 @@ cd "$(dirname "$0")"
 
 PORT="${BRIDGE_PORT:-8000}"
 PY="${PYTHON:-python3}"
+SETUP_ONLY=0
+[ "${1:-}" = "--setup-only" ] && SETUP_ONLY=1
 
 if [ ! -x .venv/bin/python ]; then
   echo "Bridge: first run - creating .venv and installing dependencies..."
@@ -16,6 +18,11 @@ if [ ! -x .venv/bin/python ]; then
   fi
   .venv/bin/pip install --quiet --upgrade pip
   .venv/bin/pip install --quiet -r backend/requirements.txt
+fi
+
+if [ "$SETUP_ONLY" = 1 ]; then
+  echo "Bridge is installed and ready to run."
+  exit 0
 fi
 
 export BRIDGE_PORT="$PORT"
