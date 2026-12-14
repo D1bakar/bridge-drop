@@ -1,6 +1,6 @@
 /* M0 upload — drop file → POST /v1/files with progress label.
  * Design: label swaps to heading-sm on dragover (CSS); text updates only.
- * Backend down → "Backend off — is :8000 running?" Mock list untouched (c4 refreshes it).
+ * Backend down → "Bridge is offline — is it running?" Mock list untouched (c4 refreshes it).
  * Single-terminal mode (:8000) uses same origin; Live Server mode uses :8000 on same host.
  */
 
@@ -81,7 +81,7 @@ function uploadFile(file) {
     });
     xhr.addEventListener("error", () => {
       setLoading(false);
-      setDropLabel("Backend off — is :8000 running?");
+      setDropLabel("Bridge is offline — is it running?");
       setTx(0);
       reject(new Error("network"));
     });

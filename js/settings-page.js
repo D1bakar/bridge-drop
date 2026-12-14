@@ -48,7 +48,7 @@
       renderToggles();
       loadRules();
     } catch (e) {
-      window.BridgeApi.toast('Settings offline — is :8000 running?');
+      window.BridgeApi.toast('Settings offline — check that Bridge is running.');
     }
   }
 
@@ -120,7 +120,7 @@
         list.appendChild(li);
       });
     } catch (e) {
-      window.BridgeApi.toast('Rules offline — is :8000 running?');
+      window.BridgeApi.toast('Rules offline — check that Bridge is running.');
     }
   }
 
