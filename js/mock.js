@@ -157,7 +157,7 @@ function setNetStatus(live, reason) {
   // Destination anchor mirrors the same state (R2 device object).
   const el = document.getElementById('net-status');
   if (el) {
-    el.textContent = live ? 'Live' : 'Mock';
+    el.textContent = live ? 'Live' : 'Offline';
     el.classList.toggle('is-offline', !live);
     if (!live && reason) {
       el.title = reason;

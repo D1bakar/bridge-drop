@@ -48,7 +48,7 @@
         el('lan-url').textContent = '';
       }
     } catch (e) {
-      window.BridgeApi.toast('Pairing offline — is :8000 running?');
+      window.BridgeApi.toast('Pairing offline — check that Bridge is running.');
     }
   }
 
@@ -132,7 +132,7 @@
         list.appendChild(li);
       });
     } catch (e) {
-      window.BridgeApi.toast('Devices offline — is :8000 running?');
+      window.BridgeApi.toast('Devices offline — check that Bridge is running.');
     }
   }
 

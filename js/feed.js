@@ -261,7 +261,7 @@
         list.appendChild(item.type === 'snippet' ? snippetRow(item) : fileRow(item, out.base));
       });
     } catch (e) {
-      window.BridgeApi.toast('History offline — is :8000 running?', { sticky: true });
+      window.BridgeApi.toast('History offline — check that Bridge is running.', { sticky: true });
     }
   }
 
@@ -286,7 +286,7 @@
       loadFeed(currentQ());
       if (window.BridgeRecent) window.BridgeRecent.refresh();
     } catch (e) {
-      if (err) err.textContent = 'Send failed — is :8000 running?';
+      if (err) err.textContent = 'Send failed — check that Bridge is running.';
     } finally {
       if (window.BridgeSpin) window.BridgeSpin(false);
     }
