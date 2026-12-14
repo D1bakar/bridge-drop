@@ -37,7 +37,8 @@ CREATE TABLE IF NOT EXISTS transfers (
     sha256 TEXT NOT NULL DEFAULT '',
     status TEXT NOT NULL DEFAULT 'done',
     saved_path TEXT NOT NULL DEFAULT '',
-    created_at REAL NOT NULL
+    created_at REAL NOT NULL,
+    target_id TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS snippets (
     id TEXT PRIMARY KEY,
@@ -79,7 +80,8 @@ CREATE TABLE IF NOT EXISTS chunked (
     final_name TEXT NOT NULL DEFAULT '',
     status TEXT NOT NULL DEFAULT 'uploading',
     created_at REAL NOT NULL,
-    client_key TEXT NOT NULL DEFAULT ''
+    client_key TEXT NOT NULL DEFAULT '',
+    target_id TEXT NOT NULL DEFAULT ''
 );
 """
 
@@ -100,6 +102,11 @@ def init_db() -> None:
             conn.execute("ALTER TABLE chunked ADD COLUMN transfer_id TEXT NOT NULL DEFAULT ''")
         if "client_key" not in cols:
             conn.execute("ALTER TABLE chunked ADD COLUMN client_key TEXT NOT NULL DEFAULT ''")
+        if "target_id" not in cols:
+            conn.execute("ALTER TABLE chunked ADD COLUMN target_id TEXT NOT NULL DEFAULT ''")
+        tcols = {r["name"] for r in conn.execute("PRAGMA table_info(transfers)")}
+        if "target_id" not in tcols:
+            conn.execute("ALTER TABLE transfers ADD COLUMN target_id TEXT NOT NULL DEFAULT ''")
         conn.commit()
 
 

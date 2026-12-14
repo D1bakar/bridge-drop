@@ -234,14 +234,15 @@ def _auto_accept() -> bool:
     return db.get_setting("auto_accept", "1") == "1"
 
 
-def record_transfer(peer_id, direction, kind, name, size, mime, sha256, status, saved_path):
+def record_transfer(peer_id, direction, kind, name, size, mime, sha256, status, saved_path,
+                    target_id=""):
     tid = uuid.uuid4().hex[:12]
     with db.connect() as conn:
         conn.execute(
             "INSERT INTO transfers(id, peer_id, direction, kind, name, size, mime,"
-            " sha256, status, saved_path, created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+            " sha256, status, saved_path, created_at, target_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
             (tid, peer_id, direction, kind, name, size, mime, sha256, status,
-             saved_path, db.now()),
+             saved_path, db.now(), target_id),
         )
         conn.commit()
     return tid
@@ -495,19 +496,27 @@ def list_files():
 
 
 @app.get("/v1/feed")
-def feed(q: str = "", kind: str = "", limit: int = 100):
+def feed(request: Request, q: str = "", kind: str = "", limit: int = 100):
     # Persistent chronological feed (PRD FR-23): files + snippets, newest first.
     # Search (FR-24): ?q= matches filename or snippet body. ?kind=file|snippet.
     limit = max(1, min(limit, 500))
     like = f"%{q}%" if q else "%"
+    caller, _known = resolve_peer(request)
+    scope = ""
+    scope_args: list = []
+    if caller != "local":
+        # A phone only sees what it sent or what was sent to it.
+        scope = " AND (target_id=? OR peer_id=?)"
+        scope_args = [caller, caller]
     items = []
     with db.connect() as conn:
         if kind in ("", "file"):
             for r in conn.execute(
                 "SELECT id, peer_id, direction, name, size, mime, sha256, status,"
-                " saved_path, created_at FROM transfers"
-                " WHERE (? = '%' OR name LIKE ?) ORDER BY created_at DESC LIMIT ?",
-                (like, like, limit),
+                " saved_path, created_at, target_id FROM transfers"
+                " WHERE (? = '%' OR name LIKE ?)" + scope +
+                " ORDER BY created_at DESC LIMIT ?",
+                (like, like, *scope_args, limit),
             ):
                 d = dict(r)
                 d["type"] = "file"
@@ -523,6 +532,36 @@ def feed(q: str = "", kind: str = "", limit: int = 100):
                 items.append(d)
     items.sort(key=lambda r: r["created_at"], reverse=True)
     return {"items": items[:limit]}
+
+
+def _peer_label(peer_id: str) -> str:
+    if peer_id == "local":
+        return db.get_setting("device_name", "My PC") or "My PC"
+    if peer_id.startswith("guest:"):
+        return "Guest phone"
+    with db.connect() as conn:
+        row = conn.execute("SELECT name FROM devices WHERE id=?", (peer_id,)).fetchone()
+    return row["name"] if row else "A device"
+
+
+@app.get("/v1/pending")
+def pending(request: Request):
+    # Incoming transfers waiting for this device (AirDrop-style accept sheet).
+    caller, _known = resolve_peer(request)
+    sql = ("SELECT id, peer_id, target_id, name, size, mime, created_at"
+           " FROM transfers WHERE status='pending' AND kind='file'")
+    with db.connect() as conn:
+        if caller == "local":
+            # The PC is only prompted for transfers aimed at it; ones aimed at
+            # a phone stay manageable from History but don't pop up here.
+            rows = conn.execute(sql + " AND target_id='' ORDER BY created_at").fetchall()
+        else:
+            rows = conn.execute(sql + " AND target_id=? ORDER BY created_at",
+                                (caller,)).fetchall()
+    items = db.dicts(rows)
+    for it in items:
+        it["sender"] = _peer_label(it["peer_id"])
+    return {"items": items}
 
 
 def _resolve_upload_path(fpath: str) -> Path | None:
@@ -698,6 +737,14 @@ def uploads_init(payload: dict, request: Request):
     if sha_exp and (len(sha_exp) != 64 or any(c not in "0123456789abcdefABCDEF" for c in sha_exp)):
         raise HTTPException(status_code=422, detail="bad sha256")
     client_key = str(payload.get("client_key", "") or "")[:128]
+    # Destination device (AirDrop-style target). Empty/pc means this computer.
+    target_id = str(payload.get("target_id", "") or "")[:32]
+    if target_id in ("pc", "local"):
+        target_id = ""
+    elif target_id:
+        with db.connect() as conn:
+            if not conn.execute("SELECT id FROM devices WHERE id=?", (target_id,)).fetchone():
+                raise HTTPException(status_code=422, detail="unknown target device")
     if client_key:
         # Resume: same peer re-attaches to its interrupted upload, if any.
         with db.connect() as conn:
@@ -728,10 +775,10 @@ def uploads_init(payload: dict, request: Request):
         conn.execute(
             "INSERT INTO chunked(id, peer_id, name, rel_path, save_dir, size, mime,"
             " sha256_expected, bytes_done, tmp_name, final_name, status, created_at,"
-            " client_key)"
-            " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            " client_key, target_id)"
+            " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (uid, peer_id, name, rel, save_dir, size, mime, sha_exp.lower(),
-             0, tmp.name, "", "uploading", db.now(), client_key),
+             0, tmp.name, "", "uploading", db.now(), client_key, target_id),
         )
         conn.commit()
     return {"uploadId": uid, "offset": 0, "size": size, "resumed": False}
@@ -824,15 +871,19 @@ def _finalize_upload(uid: str, payload: dict | None, force: bool):
     got = digest.hexdigest()
     if want and want != got:
         raise HTTPException(status_code=422, detail="hash mismatch — re-send the file")
-    if u["peer_id"].startswith("guest:") and not _auto_accept() and not force:
-        # FR-13: unknown sender waits for an explicit Accept in the UI.
+    target_id = u["target_id"] or ""
+    needs_accept = bool(target_id)  # a send to a specific device always asks it
+    if u["peer_id"].startswith("guest:") and not _auto_accept():
+        needs_accept = True  # FR-13: unknown sender waits for Accept
+    if needs_accept and not force:
         tid = record_transfer(u["peer_id"], "in", "file", u["name"], u["size"],
-                              u["mime"], got, "pending", "")
+                              u["mime"], got, "pending", "", target_id=target_id)
         with db.connect() as conn:
             conn.execute("UPDATE chunked SET status='pending', transfer_id=? WHERE id=?",
                          (tid, uid))
             conn.commit()
-        return {"pending": True, "id": tid, "name": u["name"], "size": u["size"]}
+        return {"pending": True, "id": tid, "name": u["name"], "size": u["size"],
+                "target_id": target_id}
     root = UPLOAD_ROOT
     if u["save_dir"]:
         root = root / Path(*u["save_dir"].split("/"))
@@ -848,7 +899,7 @@ def _finalize_upload(uid: str, payload: dict | None, force: bool):
         saved_rel = target.name
     tid = record_transfer(u["peer_id"], "in", "file", target.name, u["size"],
                           u["mime"] or mimetypes.guess_type(target.name)[0] or "",
-                          got, "done", saved_rel)
+                          got, "done", saved_rel, target_id=target_id)
     with db.connect() as conn:
         conn.execute("UPDATE chunked SET status='done', final_name=? WHERE id=?",
                      (target.name, uid))
@@ -1102,7 +1153,7 @@ def upload_decline(uid: str):
     return {"ok": True, "declined": True}
 
 
-def _upload_for_transfer(tid: str) -> dict:
+def _upload_for_transfer(tid: str, request: Request) -> dict:
     with db.connect() as conn:
         t = conn.execute("SELECT * FROM transfers WHERE id=?", (tid,)).fetchone()
         if not t or t["status"] != "pending" or t["kind"] != "file":
@@ -1110,12 +1161,17 @@ def _upload_for_transfer(tid: str) -> dict:
         u = conn.execute("SELECT * FROM chunked WHERE transfer_id=?", (tid,)).fetchone()
         if not u:
             raise HTTPException(status_code=404, detail="no staged upload")
-        return dict(u)
+    caller, _known = resolve_peer(request)
+    target = t["target_id"] or ""
+    # The PC owns untargeted transfers; a targeted one belongs to that device.
+    if caller != "local" and not (target and caller == target):
+        raise HTTPException(status_code=403, detail="not your transfer")
+    return dict(u)
 
 
 @app.post("/v1/feed/accept/{tid}")
-def feed_accept(tid: str):
-    u = _upload_for_transfer(tid)
+def feed_accept(tid: str, request: Request):
+    u = _upload_for_transfer(tid, request)
     with db.connect() as conn:
         conn.execute("UPDATE chunked SET status='uploading' WHERE id=?", (u["id"],))
         conn.commit()
@@ -1127,8 +1183,8 @@ def feed_accept(tid: str):
 
 
 @app.post("/v1/feed/decline/{tid}")
-def feed_decline(tid: str):
-    u = _upload_for_transfer(tid)
+def feed_decline(tid: str, request: Request):
+    u = _upload_for_transfer(tid, request)
     tmp = UPLOAD_ROOT / u["tmp_name"]
     try:
         if tmp.exists():
