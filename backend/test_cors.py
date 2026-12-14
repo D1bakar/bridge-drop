@@ -22,7 +22,22 @@ def test_cors_preflight():
         },
     )
     assert r.status_code == 200
-    assert r.headers["access-control-allow-origin"] == "*"
+    assert r.headers["access-control-allow-origin"] == "http://127.0.0.1:5500"
+
+
+def test_cors_rejects_foreign_origins():
+    # A random site the PC visits must not be able to read or mutate files
+    # through localhost via CORS.
+    pre = client.options(
+        "/v1/files/x.txt",
+        headers={
+            "Origin": "https://evil.example",
+            "Access-Control-Request-Method": "DELETE",
+        },
+    )
+    assert "access-control-allow-origin" not in pre.headers
+    get = client.get("/v1/files", headers={"Origin": "https://evil.example"})
+    assert "access-control-allow-origin" not in get.headers
 
 
 def test_get_lan_ip_returns_ipv4():
