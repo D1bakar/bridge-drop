@@ -11,6 +11,8 @@ from pathlib import Path
 import hashlib
 import mimetypes
 import os
+import platform
+import shutil
 import socket
 import uuid
 from contextlib import asynccontextmanager
@@ -37,6 +39,34 @@ def get_lan_ip() -> str:
     return "127.0.0.1"
 
 
+# The bind port is set by the start script/uvicorn; the app only needs it for
+# the URLs it prints and hands to the phone (QR + /v1/info).
+PORT = os.environ.get("BRIDGE_PORT", "8000")
+
+
+def host_platform() -> str:
+    """Human name of the machine running the bridge."""
+    system = platform.system() or "PC"
+    return {"Darwin": "macOS", "Windows": "Windows", "Linux": "Linux"}.get(system, system)
+
+
+def is_wsl() -> bool:
+    return bool(os.environ.get("WSL_DISTRO_NAME")) or "microsoft" in platform.release().lower()
+
+
+def print_lan_hint(ip: str) -> None:
+    print(f"Bridge up - Phone (same Wi-Fi): http://{ip}:{PORT}/", flush=True)
+    if is_wsl():
+        # WSL2 sits behind a NAT: the phone cannot open the WSL IP directly.
+        print("WSL note: a phone cannot reach the WSL2 IP directly.", flush=True)
+        print("  A) Windows 11+: enable mirrored networking in .wslconfig", flush=True)
+        print("     ([wsl2] networkingMode=mirrored) and restart WSL, or", flush=True)
+        print("  B) on Windows (admin) forward the port to WSL:", flush=True)
+        print(f"     netsh interface portproxy add v4tov4 listenport={PORT} listenaddress=0.0.0.0 connectport={PORT} connectaddress={ip}", flush=True)
+        print(f"     New-NetFirewallRule -DisplayName Bridge -Direction Inbound -LocalPort {PORT} -Protocol TCP -Action Allow", flush=True)
+        print(f"  Then open http://<WINDOWS-LAN-IP>:{PORT}/ on the phone.", flush=True)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # M0 gate (prd §4): print what the phone browser must open.
@@ -48,8 +78,8 @@ async def lifespan(app: FastAPI):
     if not db.get_setting("auto_accept"):
         db.set_setting("auto_accept", "1")
     ip = get_lan_ip()
-    print("Bridge M0 up — PC:   http://127.0.0.1:8000/", flush=True)
-    print(f"Bridge M0 up — Phone (same Wi-Fi): http://{ip}:8000/", flush=True)
+    print(f"Bridge up - PC:   http://127.0.0.1:{PORT}/", flush=True)
+    print_lan_hint(ip)
     yield
 
 
@@ -332,12 +362,12 @@ def info():
     return {
         "id": "pc-1",
         "name": db.get_setting("device_name", "My PC") or "My PC",
-        "platform": "Windows",
+        "platform": host_platform(),
         "version": app_version(),
         "capabilities": ["info", "files", "snippets", "chunked", "pair"],
         "trusted": True,
         # Pair hint (prd §11): phone browser must open this exact URL.
-        "lan_url": f"http://{get_lan_ip()}:8000/",
+        "lan_url": f"http://{get_lan_ip()}:{PORT}/",
     }
 
 
@@ -796,7 +826,7 @@ def public_base_url(request: Request) -> str:
             return f"{scheme}://{host}"
     except Exception:
         pass
-    return f"http://{get_lan_ip()}:8000"
+    return f"http://{get_lan_ip()}:{PORT}"
 
 
 @app.post("/v1/pair/code", status_code=201)
