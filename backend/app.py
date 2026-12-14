@@ -55,11 +55,13 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="Bridge M0", lifespan=lifespan)
 
-# M0 LAN-only: allow Live Server + phone browsers. TODO(prd §10): pin origins + TLS + auth.
+# Same-origin is the normal case (the backend serves the UI). The regex keeps
+# local dev servers (Live Server on :5500) working without letting any random
+# site the PC visits read or delete files through localhost:8000.
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_methods=["GET", "POST", "PUT", "OPTIONS"],
+    allow_origin_regex=r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$",
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["*"],
 )
 
