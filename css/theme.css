@@ -1,0 +1,78 @@
+/* Bridge theme layer - dark mode + motion/accessibility refinements.
+ * tokens.css stays verbatim (design.md §12); dark is the strict inversion
+ * the design doc permits, applied here as token overrides only.
+ */
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --color-ink: #ececec;
+    --color-canvas: #262523;
+    --color-ash: #4a4845;
+    --color-black: #ffffff;
+  }
+}
+
+/* Keyboard focus is always visible (design.md §6: ink outline, 4px offset). */
+:focus-visible {
+  outline: 2px solid var(--color-ink);
+  outline-offset: 4px;
+  border-radius: var(--radius-surface);
+}
+
+/* One restrained entrance: content fades in over 200ms. */
+@keyframes bridge-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+main,
+.takeover {
+  animation: bridge-in var(--duration) var(--ease);
+}
+
+/* Toasts fade in and out instead of popping. */
+@keyframes toast-in {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.toast {
+  animation: toast-in var(--duration) var(--ease);
+}
+
+/* Incoming sheet: sender at the top, the decision at the bottom (thumb reach). */
+.takeover .action-primary {
+  margin-top: auto;
+}
+
+/* Long display lines balance instead of orphaning a word; prose stays pretty. */
+.takeover-title,
+.page-heading,
+.monument {
+  text-wrap: balance;
+}
+
+p,
+.recent-meta,
+.device-meta {
+  text-wrap: pretty;
+}
+
+/* Monochrome selection, matching the one-ink-one-paper rule. */
+::selection {
+  background: var(--color-ink);
+  color: var(--color-canvas);
+}
+
+/* Users who ask for less motion get none of it. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
