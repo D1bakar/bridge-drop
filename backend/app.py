@@ -124,7 +124,8 @@ UPLOAD_ROOT.mkdir(parents=True, exist_ok=True)
 
 # Single-terminal M0: serve the web-mode UI from the backend so the phone
 # opens one URL (no Live Server, no CORS, no host guessing). PRD §4 M0.
-WEB_ROOT = Path(__file__).parent.parent
+# A packaged build points BRIDGE_WEB_ROOT at its bundled copy of the shell.
+WEB_ROOT = Path(os.environ.get("BRIDGE_WEB_ROOT") or Path(__file__).parent.parent)
 
 try:
     from fastapi.staticfiles import StaticFiles
