@@ -110,7 +110,6 @@
   async function send(job) {
     var file = job.file;
     var rel = file.webkitRelativePath || file.name;
-    var seen = job.seen || 0;
     // Stable identity across tab kills: name + size + mtime re-attaches
     // to the staged bytes instead of restarting (server validates offset).
     var clientKey = [rel, file.size, file.lastModified || 0].join('|');
@@ -123,15 +122,21 @@
       });
       var uid = init.data.uploadId;
       job.uploadId = uid;
+      if (job.cancelled) {
+        window.BridgeApi.fetchFirst('/v1/uploads/' + uid, { method: 'DELETE' }).catch(function () {});
+        return;
+      }
       var offset = init.data.offset || 0;
-      seen = offset;
+      // Count bytes already on the server once; a retry resumes, never double-counts.
+      if (offset > (job.counted || 0)) batchDone += offset - (job.counted || 0);
+      job.counted = offset;
       if (init.data.resumed && offset > 0) {
         job.meta.textContent = 'Resumed — continuing…';
       }
       var t0 = Date.now();
+      var conflicts = 0;
       while (offset < file.size) {
         if (job.cancelled) return;
-        // Resume: if a chunk fails, re-ask the server where it stands.
         var end = Math.min(offset + CHUNK, file.size);
         var slice = file.slice(offset, end);
         var buf = await slice.arrayBuffer();
@@ -140,17 +145,20 @@
           headers: { 'Content-Type': 'application/octet-stream' },
           body: buf,
         });
+        if (job.cancelled) return;
         if (put.res.status === 409) {
+          // Server truth wins (stale offset after a drop or staging resync).
           var st = await window.BridgeApi.json('/v1/uploads/' + uid + '/status');
           offset = st.data.offset;
+          if (++conflicts > 3) throw new Error('upload stalled');
           continue;
         }
+        conflicts = 0;
         if (!put.res.ok) throw new Error('chunk HTTP ' + put.res.status);
         var body = await put.res.json();
-        var delta = body.offset - offset;
+        batchDone += body.offset - offset;
         offset = body.offset;
-        seen = offset;
-        batchDone += delta;
+        job.counted = offset;
         var p = file.size ? Math.round((offset / file.size) * 100) : 100;
         job.fill.style.width = p + '%';
         var secs = (Date.now() - t0) / 1000;
@@ -160,18 +168,33 @@
         batchRender();
       }
       var done = await window.BridgeApi.json('/v1/uploads/' + uid + '/complete', { method: 'POST' });
-      job.seen = file.size;
+      if (job.cancelled) return;
       if (done.data.pending) {
         job.meta.textContent = 'Waiting for accept on the other device.';
       } else {
         job.meta.textContent = 'Received →';
       }
-      job.cancel.remove();
+      if (job.cancel) job.cancel.remove();
       if (window.BridgeRecent) window.BridgeRecent.refresh();
     } catch (e) {
-      if (!job.cancelled) {
-        job.meta.textContent = 'Failed — try again (' + (e.message || 'network') + ').';
+      if (job.cancelled) {
+        job.meta.textContent = 'Cancelled.';
+        return;
       }
+      job.meta.textContent = 'Failed (' + (e.message || 'network') + ').';
+      if (job.cancel) { job.cancel.remove(); job.cancel = null; }
+      var retry = document.createElement('a');
+      retry.className = 'action-secondary';
+      retry.href = '#';
+      retry.innerHTML = 'Retry <span aria-hidden="true">→</span>';
+      retry.addEventListener('click', function (ev) {
+        ev.preventDefault();
+        retry.remove();
+        job.meta.textContent = 'Retrying…';
+        queue.push(job);
+        pump();
+      });
+      job.li.appendChild(retry);
     }
   }
 
