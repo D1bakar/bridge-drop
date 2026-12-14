@@ -29,3 +29,7 @@ node_modules/
 
 # Release bundles
 dist/
+
+# Windows packaging
+.venv-win/
+build/

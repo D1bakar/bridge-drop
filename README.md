@@ -61,6 +61,11 @@ commands with your current WSL IP.
 ./install.sh --remove     # undo both
 ```
 
+### Windows app (Microsoft Store build)
+
+The Win32 installer build and the Partner Center submission steps live in
+[`docs/microsoft-store.md`](docs/microsoft-store.md).
+
 ## Everyday flows
 
 - **Phone → PC (no install):** PC opens `Pair` → phone camera scans the QR →
