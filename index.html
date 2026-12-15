@@ -36,7 +36,6 @@
     </nav>
   </header>
   <main id="home">
-    <p class="eyebrow" id="net-status" aria-live="polite">Checking…</p>
     <h1 class="monument">Drop<br />here.</h1>
 
     <!-- Transfer field: the spatial hero. IDs kept for js/dropzone.js + js/upload.js. -->
@@ -45,70 +44,11 @@
       <span class="dropzone-label" aria-live="polite">Drop files here</span>
       <label class="action-secondary" for="file-input" tabindex="0">Choose files <span aria-hidden="true">→</span></label>
       <input class="file-input" id="file-input" type="file" multiple />
-      <a class="dest" id="dest" href="pair.html" data-state="checking" aria-label="Destination device">
-        <span class="dest-dot" aria-hidden="true"></span>
-        <span class="dest-name" id="dest-name">My PC</span>
-        <span class="dest-state" id="dest-state">Checking…</span>
-      </a>
-    </section>
-    <a class="action-primary" href="send.html">Send <span aria-hidden="true">→</span></a>
-
-    <section id="onboarding" hidden aria-label="Get started">
-      <span class="pill">Get started</span>
-      <p class="recent-meta">Send files both ways between this computer and your
-        phone. Nothing to install on the phone.</p>
-      <a class="action-primary" href="pair.html">Connect your phone <span aria-hidden="true">→</span></a>
     </section>
 
     <section class="devices-section" aria-label="Nearby devices">
       <span class="pill">Nearby</span>
       <ul class="devices" id="nearby-list"></ul>
-    </section>
-
-    <section class="devices-section" aria-label="Devices">
-      <span class="pill">Paired</span>
-      <ul class="devices" id="devices-list">
-        <li class="device is-selected">
-          <div class="device-main">
-            <span class="device-meta">Windows · LAN</span>
-            <span class="device-name">My PC <span aria-hidden="true">→</span></span>
-          </div>
-          <span class="pill">Paired</span>
-        </li>
-      </ul>
-      <a class="action-secondary" href="pair.html">Pair a phone <span aria-hidden="true">→</span></a>
-    </section>
-
-    <section aria-label="Share text">
-      <span class="pill">Text</span>
-      <form class="snippet-form">
-        <label class="field-label" for="snippet-input">Paste text or a link</label>
-        <textarea class="field-area" id="snippet-input" rows="1"></textarea>
-        <span class="field-error"></span>
-        <br />
-        <button class="action-secondary" type="submit" style="background:none;border:none;padding:0;cursor:pointer;font:inherit;color:inherit;">Share text <span aria-hidden="true">→</span></button>
-      </form>
-    </section>
-
-    <section class="recent" id="recent" aria-label="Recent transfers">
-      <span class="pill">Recent</span>
-      <ul class="recent-list" id="recent-list">
-        <li class="recent-row">
-          <div class="recent-main">
-            <span class="recent-name">IMG_2041.jpg</span>
-            <span class="recent-meta">Today 12:40 · 24.2 MB</span>
-          </div>
-          <span class="pill">In</span>
-        </li>
-        <li class="recent-row">
-          <div class="recent-main">
-            <span class="recent-name">notes.txt</span>
-            <span class="recent-meta">Today 09:12 · 2 KB</span>
-          </div>
-          <span class="pill">Out</span>
-        </li>
-      </ul>
-      <a class="action-secondary" href="history.html">View all <span aria-hidden="true">→</span></a>
     </section>
   </main>
   <nav class="tabbar" aria-label="Primary">
@@ -121,11 +61,8 @@
   <script src="js/api.js"></script>
   <script src="js/presence.js"></script>
   <script src="js/incoming.js"></script>
-  <script src="js/onboarding.js"></script>
-  <script src="js/mock.js"></script>
   <script src="js/dropzone.js"></script>
   <script src="js/upload.js"></script>
-  <script src="js/feed.js"></script>
   <script src="js/pwa.js"></script>
   <script src="js/tabbar.js"></script>
   <script src="js/clarity.js"></script>

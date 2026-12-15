@@ -18,7 +18,7 @@ def test_phone_fold_compact():
     assert "min-height: 120px" in home
     assert "--section-gap: 24px" in home
     assert ".snippet-form .field-area" in home
-    assert 'rows="1"' in client.get("/").text
+    assert 'rows="1"' in client.get("/send.html").text
 
 
 def test_action_margin_compact():

@@ -48,14 +48,14 @@
       <p class="recent-meta" id="pair-hint">Loading a fresh code…</p>
       <p class="recent-meta" id="lan-url">Finding this PC on the LAN…</p>
       <p class="recent-meta">Phone must be on the same Wi-Fi (or the PC on the
-        phone's hotspot). If the page never loads, set this Wi-Fi to Private
-        (Settings → Network → Wi-Fi).</p>
+        phone's hotspot).</p>
       <a class="action-secondary" href="#" id="new-code">New code <span aria-hidden="true">→</span></a>
     </section>
 
     <section id="claim-block" style="display:none" aria-label="Claim this pairing">
-      <p class="recent-meta">Pairing code</p>
-      <div class="pair-code" id="claim-code"></div>
+      <label class="field-label" for="claim-code-input">Code shown on the computer</label>
+      <input class="field-input" id="claim-code-input" type="text" inputmode="numeric"
+             maxlength="6" autocomplete="one-time-code" placeholder="123456" />
       <label class="field-label" for="pair-name">This phone is called</label>
       <input class="field-input" id="pair-name" type="text" maxlength="60"
              autocomplete="off" placeholder="My phone" />
@@ -65,7 +65,7 @@
     </section>
 
     <section id="paired-block" style="display:none" aria-label="Paired">
-      <p class="recent-meta">Paired. Confirm this short code matches the PC screen:</p>
+      <p class="recent-meta">Paired. The code on the computer should match:</p>
       <div class="pair-code" id="pair-fingerprint"></div>
       <br />
       <a class="action-primary" href="#" id="paired-home">Start sending <span aria-hidden="true">→</span></a>

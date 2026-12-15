@@ -152,4 +152,7 @@
     fmtTime: fmtTime,
     handoffCode: handoffCode,
   };
+
+  // A scanned pairing QR lands on /?code=... - hand it to the Pair page.
+  handoffCode();
 })();

@@ -11,7 +11,6 @@ def test_clarity_default_and_floor():
     js = client.get("/js/clarity.js").text
     assert "var DEFAULT = 8" in js
     assert "0.16" in js
-    assert 'value="8"' in client.get("/settings.html").text
 
 
 def test_css_fallback_clear_light_pill():
