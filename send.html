@@ -57,6 +57,17 @@
     </section>
 
     <ul class="batch-list" id="batch-list"></ul>
+
+    <section aria-label="Share text">
+      <span class="pill">Text</span>
+      <form class="snippet-form">
+        <label class="field-label" for="snippet-input">Paste text or a link</label>
+        <textarea class="field-area" id="snippet-input" rows="1"></textarea>
+        <span class="field-error"></span>
+        <br />
+        <button class="action-secondary" type="submit" style="background:none;border:none;padding:0;cursor:pointer;font:inherit;color:inherit;">Share text <span aria-hidden="true">→</span></button>
+      </form>
+    </section>
   </main>
   <nav class="tabbar" aria-label="Primary">
     <a href="/"><svg class="tab-glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 12 12 4.5 19.5 12"/><path d="M6.5 10.5V20h11v-9.5"/></svg>Home</a>
@@ -69,6 +80,7 @@
   <script src="js/presence.js"></script>
   <script src="js/incoming.js"></script>
   <script src="js/batch.js"></script>
+  <script src="js/feed.js"></script>
   <script src="js/pwa.js"></script>
   <script src="js/tabbar.js"></script>
   <script src="js/clarity.js"></script>
