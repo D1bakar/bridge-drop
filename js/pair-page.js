@@ -80,8 +80,12 @@
       renderAddresses(info && info.data);
     } catch (e) {
       if (e && e.status === 401) {
-        // Not the computer: this device can only enter a code.
-        showClaim('', 'This device cannot show a code. On the computer, open Bridge → Pair, then enter its code here.');
+        // Not the computer: this device can only enter a code. Give the exact
+        // loopback URL the QR lives on so there is nothing to guess.
+        var port = window.location.port || (window.location.protocol === 'https:' ? '443' : '80');
+        showClaim('', 'This device cannot show a code. On the computer, open ' +
+          'http://127.0.0.1:' + port + '/pair.html - it shows the QR and code - ' +
+          'then enter the code here.');
       } else {
         window.BridgeApi.toast('Pairing offline — check that Bridge is running.');
       }
