@@ -64,11 +64,13 @@
       empty.className = 'recent-empty';
       var title = document.createElement('span');
       title.className = 'recent-empty-title';
-      title.textContent = 'No devices nearby yet.';
+      var onPhone = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '');
+      title.textContent = onPhone ? 'Not connected yet.' : 'No devices nearby yet.';
       var hint = document.createElement('a');
       hint.className = 'action-secondary';
       hint.href = 'pair.html';
-      hint.innerHTML = 'Pair a phone <span aria-hidden="true">→</span>';
+      hint.innerHTML = (onPhone ? 'Connect to the computer' : 'Pair a phone') +
+        ' <span aria-hidden="true">→</span>';
       empty.appendChild(title);
       empty.appendChild(hint);
       list.appendChild(empty);

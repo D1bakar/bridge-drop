@@ -48,7 +48,11 @@
       renderToggles();
       loadRules();
     } catch (e) {
-      window.BridgeApi.toast('Settings offline — check that Bridge is running.');
+      if (e && e.status === 401) {
+        window.BridgeApi.toast('Pair this device to change settings.');
+      } else {
+        window.BridgeApi.toast('Settings offline — check that Bridge is running.');
+      }
     }
   }
 

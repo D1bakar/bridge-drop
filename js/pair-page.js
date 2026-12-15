@@ -81,7 +81,7 @@
     } catch (e) {
       if (e && e.status === 401) {
         // Not the computer: this device can only enter a code.
-        showClaim('');
+        showClaim('', 'This device cannot show a code. On the computer, open Bridge → Pair, then enter its code here.');
       } else {
         window.BridgeApi.toast('Pairing offline — check that Bridge is running.');
       }
@@ -92,10 +92,15 @@
     return (el('claim-code-input').value || '').replace(/\D/g, '').slice(0, 6);
   }
 
-  function showClaim(code) {
+  function showClaim(code, hint) {
     el('show-block').style.display = 'none';
     el('claim-block').style.display = '';
     if (code) el('claim-code-input').value = code;
+    var line = el('claim-hint');
+    if (line) {
+      line.textContent = hint || '';
+      line.hidden = !hint;
+    }
     el('claim-go').onclick = function (e) {
       e.preventDefault();
       claim();
@@ -181,7 +186,9 @@
         list.appendChild(li);
       });
     } catch (e) {
-      window.BridgeApi.toast('Devices offline — check that Bridge is running.');
+      if (!(e && e.status === 401)) {
+        window.BridgeApi.toast('Devices offline — check that Bridge is running.');
+      }
     }
   }
 
@@ -198,7 +205,7 @@
   function init() {
     var code = queryCode();
     if (code && !window.BridgeApi.token()) {
-      showClaim(code);
+      showClaim(code, 'Scan the QR on the computer, or enter its code below.');
       el('paired-home').addEventListener('click', function () {
         window.location.href = '/';
       });

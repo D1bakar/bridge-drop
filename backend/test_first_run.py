@@ -18,6 +18,15 @@ def test_home_guides_a_new_user():
     assert "Pair a phone" in js
 
 
+def test_pair_page_explains_the_phone_side():
+    # A phone opening Pair without a scanned code used to fail silently.
+    html = client.get("/pair.html").text
+    assert 'id="claim-hint"' in html
+    js = client.get("/js/pair-page.js").text
+    assert "cannot show a code" in js
+    assert "e.status === 401" in js
+
+
 def test_settings_has_install_slot():
     html = client.get("/settings.html").text
     assert 'id="install-hint"' in html

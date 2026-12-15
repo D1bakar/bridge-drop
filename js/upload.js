@@ -96,10 +96,12 @@ function uploadFile(file) {
 function initUpload() {
   const zone = document.getElementById("dropzone");
   if (!zone) return;
+  let uploadGen = 0;
   // Every dropped/picked file goes, one after another; the old code silently
   // sent only the first file of a multi-file drop.
   const sendAll = async (files) => {
     if (!files || files.length === 0) return;
+    const gen = ++uploadGen;
     const list = Array.from(files);
     for (let i = 0; i < list.length; i++) {
       try {
@@ -110,6 +112,13 @@ function initUpload() {
       }
     }
     if (window.BridgeRecent) window.BridgeRecent.refresh();
+    // Return to the resting label unless a new drop started meanwhile.
+    setTimeout(() => {
+      if (gen === uploadGen) {
+        setDropLabel("Drop files here");
+        setTx(0);
+      }
+    }, 2000);
   };
   zone.addEventListener("drop", (e) => {
     sendAll(e.dataTransfer && e.dataTransfer.files);

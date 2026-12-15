@@ -261,7 +261,11 @@
         list.appendChild(item.type === 'snippet' ? snippetRow(item) : fileRow(item, out.base));
       });
     } catch (e) {
-      window.BridgeApi.toast('History offline — check that Bridge is running.', { sticky: true });
+      if (e && e.status === 401) {
+        window.BridgeApi.toast('Pair this device to see history.');
+      } else {
+        window.BridgeApi.toast('History offline — check that Bridge is running.', { sticky: true });
+      }
     }
   }
 
