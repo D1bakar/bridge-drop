@@ -1,4 +1,4 @@
-/* Bridge settings page — device name, auto-accept, visibility, save rules.
+/* Bridge settings page — device name, accepting, save rules.
  * PRD FR-30 + FR-16. Toggles are text links (design §6), switch role for AT.
  */
 
@@ -35,7 +35,7 @@
     return li;
   }
 
-  var state = { auto_accept: true, visibility: 'visible' };
+  var state = { auto_accept: true };
 
   async function load() {
     try {
@@ -43,7 +43,7 @@
       var s = out.data;
       el('set-name').value = s.device_name || '';
       state.auto_accept = !!s.auto_accept;
-      state.visibility = s.visibility || 'visible';
+
       el('save-root').textContent = 'Files land in ' + (s.save_root || '');
       renderToggles();
       loadRules();
@@ -55,37 +55,17 @@
   function renderToggles() {
     var list = el('toggle-list');
     list.textContent = '';
-    list.appendChild(toggleRow('Auto-accept from guests', function () {
-      return state.auto_accept;
+    list.appendChild(toggleRow('Ask before accepting', function () {
+      return !state.auto_accept;
     }, async function (v) {
       await window.BridgeApi.json('/v1/settings', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ auto_accept: v }),
+        body: JSON.stringify({ auto_accept: !v }),
       });
-      state.auto_accept = v;
-      window.BridgeApi.toast(v ? 'Auto-accept on →' : 'New guests wait for accept →');
+      state.auto_accept = !v;
+      window.BridgeApi.toast(v ? 'Asking before accepting →' : 'Accepting automatically →');
     }));
-    var visLi = document.createElement('li');
-    visLi.className = 'settings-row';
-    var visLabel = document.createElement('span');
-    visLabel.className = 'settings-name';
-    visLabel.textContent = 'Visibility';
-    var vis = link(state.visibility === 'visible' ? 'Visible' : 'Hidden');
-    vis.addEventListener('click', async function (e) {
-      e.preventDefault();
-      var next = state.visibility === 'visible' ? 'hidden' : 'visible';
-      await window.BridgeApi.json('/v1/settings', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ visibility: next }),
-      });
-      state.visibility = next;
-      vis.innerHTML = (next === 'visible' ? 'Visible' : 'Hidden') + ' <span aria-hidden="true">→</span>';
-    });
-    visLi.appendChild(visLabel);
-    visLi.appendChild(vis);
-    list.appendChild(visLi);
   }
 
   async function loadRules() {

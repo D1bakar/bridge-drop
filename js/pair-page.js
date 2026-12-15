@@ -79,13 +79,37 @@
       var info = await window.BridgeApi.json('/v1/info').catch(function () { return null; });
       renderAddresses(info && info.data);
     } catch (e) {
-      window.BridgeApi.toast('Pairing offline — check that Bridge is running.');
+      if (e && e.status === 401) {
+        // Not the computer: this device can only enter a code.
+        showClaim('');
+      } else {
+        window.BridgeApi.toast('Pairing offline — check that Bridge is running.');
+      }
     }
   }
 
+  function claimCode() {
+    return (el('claim-code-input').value || '').replace(/\D/g, '').slice(0, 6);
+  }
+
+  function showClaim(code) {
+    el('show-block').style.display = 'none';
+    el('claim-block').style.display = '';
+    if (code) el('claim-code-input').value = code;
+    el('claim-go').onclick = function (e) {
+      e.preventDefault();
+      claim();
+    };
+  }
+
   async function claim(code) {
+    code = code || claimCode();
     var name = el('pair-name').value.trim() || 'Guest phone';
     var err = el('pair-error');
+    if (!/^\d{6}$/.test(code)) {
+      if (err) err.textContent = 'Enter the 6-digit code from the computer.';
+      return;
+    }
     try {
       var out = await window.BridgeApi.json('/v1/pair/claim', {
         method: 'POST',
@@ -98,7 +122,7 @@
       done.style.display = '';
       el('pair-fingerprint').textContent = out.data.fingerprint;
     } catch (e) {
-      if (err) err.textContent = e.status === 403 ? 'Bad or expired code — ask for a new one.' : 'Claim failed — try again.';
+      if (err) err.textContent = e.status === 403 ? 'Wrong or expired code - ask for a new one.' : 'Could not pair - try again.';
     }
   }
 
@@ -142,22 +166,16 @@
         var side = document.createElement('div');
         side.className = 'recent-side';
         side.appendChild(pill('Paired'));
-        var rename = link('Rename');
-        rename.addEventListener('click', function (e) {
-          e.preventDefault();
-          renameRow(li, d);
-        });
-        var revoke = link('Revoke');
+        var revoke = link('Remove');
         revoke.addEventListener('click', function (e) {
           e.preventDefault();
           if (revoke.dataset.armed) {
             revokeDevice(d.id);
           } else {
             revoke.dataset.armed = '1';
-            revoke.innerHTML = 'Confirm revoke <span aria-hidden="true">→</span>';
+            revoke.innerHTML = 'Sure? <span aria-hidden="true">→</span>';
           }
         });
-        side.appendChild(rename);
         side.appendChild(revoke);
         li.appendChild(side);
         list.appendChild(li);
@@ -165,32 +183,6 @@
     } catch (e) {
       window.BridgeApi.toast('Devices offline — check that Bridge is running.');
     }
-  }
-
-  function renameRow(li, d) {
-    li.textContent = '';
-    var input = document.createElement('input');
-    input.className = 'field-input';
-    input.value = d.name;
-    input.setAttribute('aria-label', 'Device name');
-    var save = link('Save');
-    save.addEventListener('click', async function (e) {
-      e.preventDefault();
-      try {
-        await window.BridgeApi.json('/v1/devices/' + encodeURIComponent(d.id), {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ name: input.value }),
-        });
-        loadDevices();
-      } catch (err) {
-        window.BridgeApi.toast('Rename failed — try again.');
-      }
-    });
-    li.appendChild(input);
-    li.appendChild(save);
-    input.focus();
-    input.select();
   }
 
   async function revokeDevice(id) {
@@ -206,13 +198,7 @@
   function init() {
     var code = queryCode();
     if (code && !window.BridgeApi.token()) {
-      el('show-block').style.display = 'none';
-      el('claim-block').style.display = '';
-      el('claim-code').textContent = code.split('').join(' ');
-      el('claim-go').addEventListener('click', function (e) {
-        e.preventDefault();
-        claim(code);
-      });
+      showClaim(code);
       el('paired-home').addEventListener('click', function () {
         window.location.href = '/';
       });
