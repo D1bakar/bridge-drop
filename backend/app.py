@@ -568,12 +568,18 @@ def list_files():
     return {"files": items}
 
 
+def _like_pattern(q: str) -> str:
+    # User input is literal text: % and _ are LIKE wildcards, so escape them.
+    esc = q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    return f"%{esc}%"
+
+
 @app.get("/v1/feed")
 def feed(request: Request, q: str = "", kind: str = "", limit: int = 100):
     # Persistent chronological feed (PRD FR-23): files + snippets, newest first.
     # Search (FR-24): ?q= matches filename or snippet body. ?kind=file|snippet.
     limit = max(1, min(limit, 500))
-    like = f"%{q}%" if q else "%"
+    like = _like_pattern(q) if q else "%"
     caller, _known = resolve_peer(request)
     scope = ""
     scope_args: list = []
@@ -587,7 +593,7 @@ def feed(request: Request, q: str = "", kind: str = "", limit: int = 100):
             for r in conn.execute(
                 "SELECT id, peer_id, direction, name, size, mime, sha256, status,"
                 " saved_path, created_at, target_id FROM transfers"
-                " WHERE (? = '%' OR name LIKE ?)" + scope +
+                " WHERE (? = '%' OR name LIKE ? ESCAPE '\\')" + scope +
                 " ORDER BY created_at DESC LIMIT ?",
                 (like, like, *scope_args, limit),
             ):
@@ -597,7 +603,7 @@ def feed(request: Request, q: str = "", kind: str = "", limit: int = 100):
         if kind in ("", "snippet"):
             for r in conn.execute(
                 "SELECT id, peer_id, direction, kind, body, created_at FROM snippets"
-                " WHERE (? = '%' OR body LIKE ?) ORDER BY created_at DESC LIMIT ?",
+                " WHERE (? = '%' OR body LIKE ? ESCAPE '\\') ORDER BY created_at DESC LIMIT ?",
                 (like, like, limit),
             ):
                 d = dict(r)
@@ -683,10 +689,22 @@ def delete_file(fpath: str):
 def delete_transfer(tid: str, delete_file: bool = False):
     # Delete history row; optionally remove the file from disk too.
     with db.connect() as conn:
-        row = conn.execute("SELECT saved_path FROM transfers WHERE id=?", (tid,)).fetchone()
+        row = conn.execute("SELECT saved_path, status FROM transfers WHERE id=?",
+                           (tid,)).fetchone()
         if not row:
             raise HTTPException(status_code=404, detail="not found")
         conn.execute("DELETE FROM transfers WHERE id=?", (tid,))
+        if row["status"] == "pending":
+            # A waiting row owns a staged upload: deleting the row must not
+            # leave its bytes behind until the boot sweep.
+            u = conn.execute("SELECT id, tmp_name FROM chunked WHERE transfer_id=?",
+                             (tid,)).fetchone()
+            if u:
+                try:
+                    (UPLOAD_ROOT / u["tmp_name"]).unlink()
+                except OSError:
+                    pass
+                conn.execute("UPDATE chunked SET status='cancelled' WHERE id=?", (u["id"],))
         conn.commit()
     if delete_file and row["saved_path"]:
         try:
@@ -954,6 +972,15 @@ def _finalize_upload(uid: str, payload: dict | None, force: bool):
         want = str(payload["sha256"]).lower()
     got = digest.hexdigest()
     if want and want != got:
+        # The staged bytes are corrupt: drop them so a retry starts clean
+        # instead of re-attaching to the same bad file.
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+        with db.connect() as conn:
+            conn.execute("UPDATE chunked SET status='failed', bytes_done=0 WHERE id=?", (uid,))
+            conn.commit()
         raise HTTPException(status_code=422, detail="hash mismatch — re-send the file")
     target_id = u["target_id"] or ""
     needs_accept = bool(target_id)  # a send to a specific device always asks it
@@ -995,6 +1022,8 @@ def _finalize_upload(uid: str, payload: dict | None, force: bool):
 @app.delete("/v1/uploads/{uid}")
 def upload_cancel(uid: str, request: Request):
     u = _owned_upload(uid, request)
+    if u["status"] == "done":
+        raise HTTPException(status_code=409, detail="upload already done")
     tmp = UPLOAD_ROOT / u["tmp_name"]
     try:
         if tmp.exists():
@@ -1003,6 +1032,10 @@ def upload_cancel(uid: str, request: Request):
         pass
     with db.connect() as conn:
         conn.execute("UPDATE chunked SET status='cancelled' WHERE id=?", (uid,))
+        # A pending upload is also a feed row: cancel both or the row hangs.
+        if u.get("transfer_id"):
+            conn.execute("UPDATE transfers SET status='cancelled' WHERE id=?",
+                         (u["transfer_id"],))
         conn.commit()
     return {"ok": True}
 
