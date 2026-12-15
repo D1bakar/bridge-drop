@@ -27,6 +27,17 @@ def test_pair_page_explains_the_phone_side():
     assert "e.status === 401" in js
 
 
+def test_unpaired_device_gets_one_connect_screen():
+    # Instead of a whole app full of 401s, an unpaired device sees one panel.
+    js = client.get("/js/connect.js").text
+    assert "/v1/pair/claim" in js
+    assert "e && e.status === 401" in js
+    for page in ("/", "/send.html", "/history.html", "/settings.html"):
+        assert "js/connect.js" in client.get(page).text, page
+    # Pair is already the dedicated pairing page - no duplicate panel there.
+    assert "js/connect.js" not in client.get("/pair.html").text
+
+
 def test_settings_has_install_slot():
     html = client.get("/settings.html").text
     assert 'id="install-hint"' in html
