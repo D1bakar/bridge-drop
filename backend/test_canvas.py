@@ -11,9 +11,7 @@ def test_home_canvas_hooks():
     html = client.get("/").text
     assert 'id="dropzone"' in html
     assert "bridge-mark" in html
-    assert 'id="dest-name"' in html
-    assert 'id="net-status"' in html
-    assert html.count('id="net-status"') == 1
+    assert 'id="nearby-list"' in html
     assert 'class="glyph"' not in html
 
 

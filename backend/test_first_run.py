@@ -10,11 +10,12 @@ ROOT = Path(__file__).resolve().parent.parent
 client = TestClient(app, client=("127.0.0.1", 50000))
 
 
-def test_home_has_first_run_onboarding():
+def test_home_guides_a_new_user():
     html = client.get("/").text
-    assert 'id="onboarding"' in html
-    assert "js/onboarding.js" in html
-    assert 'href="pair.html"' in html
+    assert 'id="nearby-list"' in html
+    js = client.get("/js/presence.js").text
+    assert "No devices nearby yet." in js
+    assert "Pair a phone" in js
 
 
 def test_settings_has_install_slot():
